@@ -136,9 +136,9 @@ class BotReportTests(unittest.TestCase):
         self.assertNotIn("داده معتبر در دسترس نیست", message)
 
     def test_expiry_details_show_date_24h_am_pm_and_countdown(self):
-        now = datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 11, 30, 7, 30, tzinfo=timezone.utc)
         details = format_expiry_details("2026-11-30T20:00:00+00:00", now=now)
-        self.assertEqual(details["date"], "2026-12-01")
+        self.assertEqual(details["date"], "2026-11-30")
         self.assertEqual(details["clock_24h"], "23:30")
         self.assertEqual(details["clock_ampm"], "11:30 PM")
         self.assertEqual(details["countdown"], "12 ساعت و 30 دقیقه دیگر")
