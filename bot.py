@@ -40,6 +40,48 @@ def safe_link(item):
         return title
     return f'<a href="{html.escape(url, quote=True)}">{title}</a>'
 
+def format_expiry_details(expiry_raw, now=None):
+    """Return the Tehran expiry date, 24h + AM/PM clock, and live countdown."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    if not isinstance(expiry_raw, str) or not expiry_raw.strip():
+        return None
+    try:
+        expiry_utc = datetime.fromisoformat(
+            expiry_raw.replace("Z", "+00:00")
+        )
+        if expiry_utc.tzinfo is None:
+            expiry_utc = expiry_utc.replace(tzinfo=timezone.utc)
+        expiry_local = expiry_utc.astimezone(ZoneInfo("Asia/Tehran"))
+        now_utc = now or datetime.now(timezone.utc)
+        if now_utc.tzinfo is None:
+            now_utc = now_utc.replace(tzinfo=timezone.utc)
+        remaining = int((expiry_utc - now_utc.astimezone(timezone.utc)).total_seconds())
+        if remaining <= 0:
+            countdown = "سررسید انجام شده"
+        else:
+            days, rem = divmod(remaining, 86400)
+            hours, rem = divmod(rem, 3600)
+            minutes = rem // 60
+            parts = []
+            if days:
+                parts.append(f"{days} روز")
+            if hours:
+                parts.append(f"{hours} ساعت")
+            if minutes or not parts:
+                parts.append(f"{max(1, minutes)} دقیقه")
+            countdown = " و ".join(parts) + " دیگر"
+        return {
+            "date": expiry_local.strftime("%Y-%m-%d"),
+            "clock_24h": expiry_local.strftime("%H:%M"),
+            "clock_ampm": expiry_local.strftime("%I:%M %p"),
+            "countdown": countdown,
+        }
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def build_messages(report):
     market = report["market"]
     global_data = market.get("global") or {}
@@ -140,10 +182,6 @@ def build_messages(report):
 
     options = report.get("options_expiry") or {}
     if options.get("available"):
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
-        iran_tz = ZoneInfo("Asia/Tehran")
         lines += ["", "🧨 <b>سررسید آپشن‌ها | Deribit</b>"]
         lines.append(
             f"سهم OI سررسیدشونده در ۲۴ ساعت آینده: "
@@ -156,14 +194,17 @@ def build_messages(report):
                 continue
             item = expiries[0]
             expiry_raw = item.get("expiry")
-            expiry_date = item.get("expiry_date", "نامشخص")
-            iran_clock = "نامشخص"
-            if isinstance(expiry_raw, str) and expiry_raw.strip():
-                try:
-                    expiry_time = datetime.fromisoformat(expiry_raw.replace("Z", "+00:00")).astimezone(iran_tz)
-                    iran_clock = expiry_time.strftime("%H:%M")
-                except (TypeError, ValueError):
-                    pass
+            expiry_details = format_expiry_details(expiry_raw)
+            if expiry_details:
+                expiry_date = expiry_details["date"]
+                iran_clock = expiry_details["clock_24h"]
+                iran_clock_ampm = expiry_details["clock_ampm"]
+                countdown = expiry_details["countdown"]
+            else:
+                expiry_date = item.get("expiry_date", "نامشخص")
+                iran_clock = "نامشخص"
+                iran_clock_ampm = "نامشخص"
+                countdown = "نامشخص"
 
             ratio = item.get("put_call_ratio")
             if ratio is None:
@@ -181,7 +222,9 @@ def build_messages(report):
 
             lines += [
                 f"• <b>{label}</b>",
-                f"  ساعت سررسید: <b>{iran_clock} تهران</b>",
+                f"  تاریخ سررسید: <b>{html.escape(expiry_date)}</b>",
+                f"  ساعت تهران: <b>{iran_clock} ({html.escape(iran_clock_ampm)})</b>",
+                f"  زمان باقی‌مانده: <b>{html.escape(countdown)}</b>",
                 f"  OI حجم: <b>{item.get('total_oi', 0):,.2f} {symbol}</b> | Put/Call: <b>{ratio_marker} {ratio_text}</b>",
             ]
         lines.append("<i>🔴 بالاتر از 1.30: تمایل نزولی | 🟢 پایین‌تر از 0.75: تمایل صعودی | 🟡 بین این دو: متعادل</i>")
