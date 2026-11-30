@@ -222,12 +222,11 @@ def build_messages(report):
 
             lines += [
                 f"• <b>{label}</b>",
-                f"  تاریخ سررسید: <b>{html.escape(expiry_date)}</b>",
-                f"  ساعت تهران: <b>{iran_clock} ({html.escape(iran_clock_ampm)})</b>",
-                f"  زمان باقی‌مانده: <b>{html.escape(countdown)}</b>",
+                f"  📅 <b>{html.escape(expiry_date)}</b>",
+                f"  🕒 <b>{iran_clock} ({html.escape(iran_clock_ampm)})</b>",
+                f"  ⏳ <b>{html.escape(countdown)}</b>",
                 f"  OI حجم: <b>{item.get('total_oi', 0):,.2f} {symbol}</b> | Put/Call: <b>{ratio_marker} {ratio_text}</b>",
             ]
-        lines.append("<i>🔴 بالاتر از 1.30: تمایل نزولی | 🟢 پایین‌تر از 0.75: تمایل صعودی | 🟡 بین این دو: متعادل</i>")
 
     network = report.get("network") or {}
     network_lines = []
