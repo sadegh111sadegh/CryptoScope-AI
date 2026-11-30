@@ -173,7 +173,7 @@ class BotReportTests(unittest.TestCase):
         self.assertNotIn("پایین‌تر از 0.75", message)
         self.assertIn("OI حجم:", message)
         self.assertIn("Put/Call: <b>🟢 0.71</b>", message)
-        self.assertNotIn("2026-11-27", message)
+        self.assertIn("2026-11-27", message)
         self.assertNotIn("برداشت:", message)
         self.assertNotIn("بزرگ‌ترین Strikeها", message)
 
