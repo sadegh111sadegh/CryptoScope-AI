@@ -1,6 +1,8 @@
 import unittest
 
-from bot import build_messages
+from datetime import datetime, timezone
+
+from bot import build_messages, format_expiry_details
 
 
 def sample_report(important_news=None, news_available=False):
@@ -133,6 +135,14 @@ class BotReportTests(unittest.TestCase):
         self.assertNotIn("داده ETF دریافت نشد", message)
         self.assertNotIn("داده معتبر در دسترس نیست", message)
 
+    def test_expiry_details_show_date_24h_am_pm_and_countdown(self):
+        now = datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc)
+        details = format_expiry_details("2026-11-30T20:00:00+00:00", now=now)
+        self.assertEqual(details["date"], "2026-12-01")
+        self.assertEqual(details["clock_24h"], "23:30")
+        self.assertEqual(details["clock_ampm"], "11:30 PM")
+        self.assertEqual(details["countdown"], "12 ساعت و 30 دقیقه دیگر")
+
     def test_options_expiry_section_is_shown_when_data_exists(self):
         report = sample_report()
         report["options_expiry"] = {
@@ -153,8 +163,9 @@ class BotReportTests(unittest.TestCase):
         message = "\\n".join(build_messages(report))
         self.assertIn("سررسید آپشن‌ها", message)
         self.assertIn("18.5%", message)
-        self.assertIn("ساعت سررسید:", message)
-        self.assertIn("تهران", message)
+        self.assertIn("تاریخ سررسید:", message)
+        self.assertIn("ساعت تهران:", message)
+        self.assertIn("زمان باقی‌مانده:", message)
         self.assertIn("OI حجم:", message)
         self.assertIn("Put/Call: <b>🟢 0.71</b>", message)
         self.assertNotIn("2026-11-27", message)
