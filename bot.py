@@ -213,7 +213,15 @@ def build_messages(report):
                     spot_state = "غلبه فروش اسپات"
                 else:
                     spot_state = "خریدوفروش اسپات متعادل"
-                details.append(f"خرید اسپات: {buy_share:.1f}% | {spot_state}")
+                buy_quote = item.get("spot_buy_quote_24h")
+                sell_quote = item.get("spot_sell_quote_24h")
+                if buy_quote is not None and sell_quote is not None:
+                    details.append(
+                        f"خرید/فروش اسپات: {buy_quote / 1_000_000:.1f}/{sell_quote / 1_000_000:.1f} میلیون دلار "
+                        f"| سهم خرید {buy_share:.1f}% ({spot_state})"
+                    )
+                else:
+                    details.append(f"سهم خرید اسپات: {buy_share:.1f}% ({spot_state})")
 
             if details:
                 lines.append(f"• <b>{label}:</b> " + " | ".join(details))
