@@ -191,7 +191,7 @@ class BotReportTests(unittest.TestCase):
                     "funding_rate": 0.00001, "spot_buy_share_pct": 49.0,
                 },
                 "ADA": {
-                    "available": True, "oi_change_4h_pct": 0.4,
+                    "available": True, "oi_change_4h_pct": 1.4,
                     "funding_rate": 0.0004, "spot_buy_share_pct": 45.0,
                 },
             },
