@@ -21,6 +21,7 @@ class AnalysisTests(unittest.TestCase):
         }
 
     @patch("analysis.get_derivatives_snapshot", return_value={"available": False, "assets": {}})
+    @patch("analysis.get_derivatives_snapshot", return_value={"available": False, "assets": {}})
     @patch("analysis.analyze_market", return_value={"available": False, "assets": {}})
     @patch("analysis.fetch_news", return_value={"items": [], "available": True})
     @patch("analysis.get_market_snapshot")
@@ -35,6 +36,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(report["confidence"], "در حال ارزیابی")
         self.assertEqual(report["market"]["data_quality"]["available_factors"], 7)
 
+    @patch("analysis.get_derivatives_snapshot", return_value={"available": False, "assets": {}})
     @patch("analysis.analyze_market", return_value={"available": False, "assets": {}})
     @patch("analysis.fetch_news", return_value={"items": [], "available": False})
     @patch("analysis.get_market_snapshot")
