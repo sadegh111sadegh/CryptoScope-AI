@@ -180,6 +180,52 @@ def build_messages(report):
     if etf_lines:
         lines += ["", "📊 <b>جریان ورود و خروج پول ETF</b>"] + etf_lines
 
+    # Futures positioning is reported separately from the directional model score.
+    derivatives = report.get("derivatives") or {}
+    derivative_assets = derivatives.get("assets") or {}
+    if derivatives.get("available") and derivative_assets:
+        lines += ["", "⚖️ <b>اهرم و جریان خریدوفروش | BTC · ETH · ADA</b>"]
+        for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
+            item = derivative_assets.get(ticker) or {}
+            if not item.get("available"):
+                continue
+            details = []
+            oi_change = item.get("oi_change_4h_pct")
+            funding = item.get("funding_rate")
+            buy_share = item.get("spot_buy_share_pct")
+
+            if oi_change is not None:
+                oi_state = "افزایش موقعیت‌های باز" if oi_change >= 1 else "کاهش موقعیت‌های باز" if oi_change <= -1 else "تقریباً ثابت"
+                details.append(f"OI چهار ساعت: {oi_change:+.2f}% ({oi_state})")
+            if funding is not None:
+                funding_pct = funding * 100
+                if funding > 0.0003:
+                    funding_state = "لانگ‌ها شلوغ‌ترند"
+                elif funding < -0.0003:
+                    funding_state = "شورت‌ها شلوغ‌ترند"
+                else:
+                    funding_state = "تعادل نسبی لانگ و شورت"
+                details.append(f"Funding: {funding_pct:+.4f}% ({funding_state})")
+            if buy_share is not None:
+                if buy_share >= 52:
+                    spot_state = "غلبه خرید اسپات"
+                elif buy_share <= 48:
+                    spot_state = "غلبه فروش اسپات"
+                else:
+                    spot_state = "خریدوفروش اسپات متعادل"
+                details.append(f"خرید اسپات: {buy_share:.1f}% | {spot_state}")
+
+            if details:
+                lines.append(f"• <b>{label}:</b> " + " | ".join(details))
+
+            # A squeeze is only flagged as a setup to watch, never as a prediction.
+            if funding is not None and oi_change is not None:
+                if funding < -0.0003 and oi_change > 1 and buy_share is not None and buy_share >= 52:
+                    lines.append("  🟢 احتمال فشار بر فروشندگان (زمینه Short Squeeze)؛ هنوز تأیید قطعی نیست.")
+                elif funding > 0.0003 and oi_change > 1 and buy_share is not None and buy_share <= 48:
+                    lines.append("  🔴 احتمال فشار بر خریداران (زمینه Long Squeeze)؛ هنوز تأیید قطعی نیست.")
+        lines.append("<i>Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ حجم اسپات از معاملات تیکر-بای ۲۴ ساعت اخیر بایننس.</i>")
+
     options = report.get("options_expiry") or {}
     if options.get("available"):
         lines += ["", "🧨 <b>سررسید آپشن‌ها | Deribit</b>"]
