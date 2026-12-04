@@ -177,6 +177,34 @@ class BotReportTests(unittest.TestCase):
         self.assertNotIn("برداشت:", message)
         self.assertNotIn("بزرگ‌ترین Strikeها", message)
 
+    def test_derivatives_section_shows_oi_funding_and_spot_pressure(self):
+        report = sample_report()
+        report["derivatives"] = {
+            "available": True,
+            "assets": {
+                "BTC": {
+                    "available": True, "oi_change_4h_pct": 2.4,
+                    "funding_rate": -0.0005, "spot_buy_share_pct": 55.0,
+                },
+                "ETH": {
+                    "available": True, "oi_change_4h_pct": -1.2,
+                    "funding_rate": 0.00001, "spot_buy_share_pct": 49.0,
+                },
+                "ADA": {
+                    "available": True, "oi_change_4h_pct": 0.4,
+                    "funding_rate": 0.0004, "spot_buy_share_pct": 45.0,
+                },
+            },
+        }
+        message = "\\n".join(build_messages(report))
+        self.assertIn("اهرم و جریان خریدوفروش", message)
+        self.assertIn("OI چهار ساعت: +2.40%", message)
+        self.assertIn("Funding: -0.0500%", message)
+        self.assertIn("غلبه خرید اسپات", message)
+        self.assertIn("زمینه Short Squeeze", message)
+        self.assertIn("کاردانو", message)
+        self.assertIn("زمینه Long Squeeze", message)
+
     def test_generic_trading_disclaimer_is_removed(self):
         message = "\\n".join(build_messages(sample_report()))
         self.assertNotIn("توصیه خریدوفروش", message)
