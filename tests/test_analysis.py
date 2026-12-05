@@ -21,7 +21,6 @@ class AnalysisTests(unittest.TestCase):
         }
 
     @patch("analysis.get_derivatives_snapshot", return_value={"available": False, "assets": {}})
-    @patch("analysis.get_derivatives_snapshot", return_value={"available": False, "assets": {}})
     @patch("analysis.analyze_market", return_value={"available": False, "assets": {}})
     @patch("analysis.fetch_news", return_value={"items": [], "available": True})
     @patch("analysis.get_market_snapshot")
@@ -57,6 +56,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertIn("داده کافی", report["horizon"])
         self.assertTrue(all(item["score"] is None for item in report["factors"]))
 
+    @patch("analysis.get_derivatives_snapshot", return_value={"available": False, "assets": {}})
     @patch("analysis.analyze_market", return_value={"available": False, "assets": {}})
     @patch("analysis.fetch_news", return_value={"items": [], "available": True})
     @patch("analysis.get_market_snapshot")
