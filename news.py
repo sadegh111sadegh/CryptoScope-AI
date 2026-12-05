@@ -24,6 +24,12 @@ SOURCES = {
 TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
 WINDOW_HOURS = 48
 PER_SOURCE_LIMIT = 30
+GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
+GDELT_QUERIES = {
+    "ژئوپلیتیک و انرژی": '(war OR invasion OR airstrike OR missile OR "military attack" OR "strait of hormuz" OR sanctions OR "oil supply disruption")',
+    "اقتصاد کلان": '("Federal Reserve" OR "interest rate" OR inflation OR recession OR "central bank" OR "oil prices")',
+    "کریپتو و مقررات": '("Bitcoin ETF" OR "crypto regulation" OR "SEC crypto" OR stablecoin OR "bitcoin reserve" OR exchange hack OR crypto exchange)',
+}
 
 CRITICAL = (
     "invasion", "declares war", "war begins", "airstrike", "missile strike",
@@ -324,6 +330,47 @@ def _source_groups(articles):
     return groups, rank_sources(groups)
 
 
+def fetch_gdelt_discovery(session, direct_articles, cutoff, now):
+    """Keep the old macro/geopolitical discovery coverage; never use GDELT indexing time for speed ranking."""
+    found = []
+    direct_titles = [item["title"] for item in direct_articles]
+    seen_urls = set()
+    for category, query in GDELT_QUERIES.items():
+        try:
+            response = session.get(GDELT_URL, params={
+                "query": query, "mode": "ArtList", "format": "json",
+                "sort": "DateDesc", "maxrecords": 12, "timespan": "48h",
+            }, timeout=20)
+            response.raise_for_status()
+            for article in response.json().get("articles", []):
+                title = clean_text(article.get("title") or "")
+                url = (article.get("url") or "").strip()
+                raw_date = article.get("seendate") or ""
+                try:
+                    published_dt = datetime.strptime(raw_date, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+                except (TypeError, ValueError):
+                    published_dt = None
+                if not title or not url.startswith(("https://", "http://")) or url in seen_urls:
+                    continue
+                if not published_dt or published_dt < cutoff or published_dt > now + timedelta(minutes=10):
+                    continue
+                if any(_same_story(title, existing) for existing in direct_titles):
+                    continue
+                if any(_same_story(title, item["title"]) for item in found):
+                    continue
+                seen_urls.add(url)
+                found.append({
+                    "title": title, "url": url,
+                    "source": article.get("domain") or urlparse(url).netloc,
+                    "published_dt": published_dt, "published": published_dt.isoformat(),
+                    "feed_summary": "", "category": category,
+                    "ranking_eligible": False,
+                })
+        except Exception:
+            continue
+    return found
+
+
 def fetch_news(max_records=PER_SOURCE_LIMIT):
     result = {
         "items": [], "available": False, "feeds_ok": 0, "feeds_total": len(SOURCES),
@@ -354,6 +401,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
 
     result["available"] = result["feeds_ok"] > 0
     groups, ranking = _source_groups(articles)
+    discovery_articles = fetch_gdelt_discovery(session, articles, cutoff, now)
     result["source_ranking"] = ranking
     result["duplicate_stories"] = sum(1 for group in groups if group["coverage_count"] >= 2)
     result["compared_stories"] = sum(1 for group in groups if group["coverage_count"] >= 2)
@@ -368,7 +416,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
         for article in group["articles"]:
             article_to_group[article["url"]] = group
 
-    candidates = sorted(articles, key=lambda item: item["published_dt"], reverse=True)
+    candidates = sorted(articles + discovery_articles, key=lambda item: item["published_dt"], reverse=True)
     for item in candidates[:12]:
         body = fetch_article_text(session, item["url"])
         if not body:
@@ -380,20 +428,23 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
         if not summary:
             continue
         group = article_to_group.get(item["url"], {})
+        direct_ranked = item.get("ranking_eligible", True)
         item.update({
+            "ranking_eligible": direct_ranked,
+            "category": item.get("category") or "کریپتو",
             "score": score,
             "level": level,
             "importance_label": "🚨 بسیار مهم" if score >= 90 else "🔴 مهم",
             "summary_fa": summary,
             "impact_fa": impact,
-            "first_source": group.get("first_source", item["source"]),
-            "first_sources": group.get("first_sources", [item["source"]]),
-            "first_published": group.get("first_published", item["published"]),
+            "first_source": group.get("first_source", item["source"]) if direct_ranked else None,
+            "first_sources": group.get("first_sources", [item["source"]]) if direct_ranked else [],
+            "first_published": group.get("first_published", item["published"]) if direct_ranked else None,
             "coverage_count": group.get("coverage_count", 1),
             "coverage_sources": group.get("coverage_sources", [item["source"]]),
             "lead_minutes": group.get("lead_minutes"),
             "source_timeline": group.get("source_timeline", []),
-            "is_first_report": item["source"] == group.get("first_source", item["source"]),
+            "is_first_report": direct_ranked and item["source"] == group.get("first_source", item["source"]),
         })
         result["items"].append(item)
 
