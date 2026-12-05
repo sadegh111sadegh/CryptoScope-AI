@@ -191,8 +191,8 @@ def build_messages(report):
             item = derivative_assets.get(ticker) or {}
             if not item.get("available"):
                 errors = item.get("source_errors") or []
-                failed = ", ".join(str(error).split(":", 1)[0] for error in errors)
-                suffix = f" (منبع ناموفق: {html.escape(failed)})" if failed else ""
+                failed = "; ".join(str(error)[:110] for error in errors[:3])
+                suffix = f" (جزئیات خطا: {html.escape(failed)})" if failed else ""
                 lines.append(f"• <b>{label}:</b> داده کافی دریافت نشد{suffix}")
                 continue
             details = []
