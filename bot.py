@@ -1,6 +1,7 @@
 import html
 from analysis import build_report
 from telegram_bot import send_message
+from squeeze import evaluate_squeeze
 
 def trend_label(value):
     if value is None:
@@ -206,11 +207,11 @@ def build_messages(report):
             if funding is not None:
                 funding_pct = funding * 100
                 if funding > 0.0003:
-                    funding_state = "لانگ‌ها شلوغ‌ترند"
+                    funding_state = "لانگ‌ها به شورت‌ها Funding می‌پردازند"
                 elif funding < -0.0003:
-                    funding_state = "شورت‌ها شلوغ‌ترند"
+                    funding_state = "شورت‌ها به لانگ‌ها Funding می‌پردازند"
                 else:
-                    funding_state = "تعادل نسبی لانگ و شورت"
+                    funding_state = "Funding نزدیک صفر است"
                 details.append(f"Funding: {funding_pct:+.4f}% ({funding_state})")
             if buy_share is not None:
                 if buy_share >= 52:
@@ -234,13 +235,41 @@ def build_messages(report):
             if details:
                 lines.append(f"• <b>{label}:</b> " + " | ".join(details))
 
-            # A squeeze is only flagged as a setup to watch, never as a prediction.
-            if funding is not None and oi_change is not None:
-                if funding < -0.0003 and oi_change > 1 and buy_share is not None and buy_share >= 52:
-                    lines.append("  🟢 احتمال فشار بر فروشندگان (زمینه Short Squeeze)؛ هنوز تأیید قطعی نیست.")
-                elif funding > 0.0003 and oi_change > 1 and buy_share is not None and buy_share <= 48:
-                    lines.append("  🔴 احتمال فشار بر خریداران (زمینه Long Squeeze)؛ هنوز تأیید قطعی نیست.")
+
         lines.append("<i>منبع: OKX | Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ جریان اسپات بر اساس حداکثر ۱۰۰ معامله آخر است و حجم ۲۴ساعته نیست.</i>")
+
+        lines += ["", "🚀 <b>آمادگی جهش یا ریزش شارپ</b>"]
+        for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
+            item = derivative_assets.get(ticker) or {}
+            assessment = evaluate_squeeze(item)
+            short = assessment["short_squeeze"]
+            long = assessment["long_squeeze"]
+            if assessment["evidence_available"] < 3:
+                lines.append(f"• <b>{label}:</b> داده کافی برای ارزیابی جهش وجود ندارد.")
+                continue
+            if short["score"] >= 3:
+                explanation = "آمادگی برای Short Squeeze؛ شکست مقاومت هنوز تأیید نشده"
+                if short["confirmed"]:
+                    explanation = "شکست مقاومت با حجم؛ شروع حرکت تأیید شده"
+                lines.append(f"• <b>{label}:</b> 🟢 احتمال جهش صعودی — {short['label']} ({short['score']}/5 نشانه)")
+                lines.append("  " + explanation)
+            elif long["score"] >= 3:
+                explanation = "آمادگی برای Long Squeeze؛ شکست حمایت هنوز تأیید نشده"
+                if long["confirmed"]:
+                    explanation = "شکست حمایت با حجم؛ شروع حرکت تأیید شده"
+                lines.append(f"• <b>{label}:</b> 🔴 احتمال ریزش شارپ — {long['label']} ({long['score']}/5 نشانه)")
+                lines.append("  " + explanation)
+            else:
+                best = max(short["score"], long["score"])
+                lines.append(f"• <b>{label}:</b> نشانه کافی برای جهش یا ریزش شارپ دیده نمی‌شود ({best}/5).")
+            resistance = item.get("resistance_20_15m")
+            support = item.get("support_20_15m")
+            volume_ratio = item.get("volume_ratio_15m")
+            if resistance is not None and support is not None:
+                lines.append(f"  محدوده ۵ ساعت اخیر — مقاومت: {resistance:,.6g} | حمایت: {support:,.6g}")
+            if volume_ratio is not None:
+                lines.append(f"  حجم کندل ۱۵ دقیقه‌ای نسبت به میانگین ۲۰ کندل: {volume_ratio:.2f} برابر")
+        lines.append("<i>امتیازها شمارش نشانه‌ها هستند، نه درصد احتمال آماری. شکست سطح همراه حجم، تأیید حرکت است؛ Funding یا OI به‌تنهایی سیگنال نیستند.</i>")
 
     options = report.get("options_expiry") or {}
     if options.get("available"):
