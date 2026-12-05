@@ -34,13 +34,6 @@ def fear_bar(value):
     filled = max(0, min(10, round(value / 10)))
     return "🟥" * filled + "⬜" * (10 - filled)
 
-def safe_link(item):
-    url = item.get("url", "")
-    title = html.escape(item.get("title", "خبر بدون عنوان"))
-    if not url.startswith(("https://", "http://")):
-        return title
-    return f'<a href="{html.escape(url, quote=True)}">{title}</a>'
-
 def format_expiry_details(expiry_raw, now=None):
     """Return the Tehran expiry date, 24h + AM/PM clock, and live countdown."""
     from datetime import datetime, timezone
@@ -331,7 +324,6 @@ def build_messages(report):
 
     technical = report.get("technical") or {}
     technical_lines = []
-    technical_errors = []
     assets = technical.get("assets") or {}
     for asset_id in ("bitcoin", "ethereum", "solana"):
         asset = assets.get(asset_id) or {}
@@ -340,7 +332,6 @@ def build_messages(report):
         if asset.get("score") is not None:
             technical_lines.append(f"• <b>{name}:</b> {html.escape(asset.get('signal', 'نامشخص'))} | اجماع {asset['score']}/100")
         elif not timeframes:
-            technical_errors.extend(asset.get("errors") or [])
 
         for interval in ("1d", "4h", "1h"):
             item = timeframes.get(interval)
@@ -358,9 +349,6 @@ def build_messages(report):
                 details.append("MACD مثبت" if macd > 0 else "MACD منفی" if macd < 0 else "MACD خنثی")
             status = html.escape(item.get("signal", "نامشخص"))
             technical_lines.append(f"  ◦ {name} | {interval}: {status}" + (" | " + " | ".join(details) if details else ""))
-
-        daily = timeframes.get("1d") or {}
-
 
     # Only show technical analysis when at least one timeframe actually loaded.
     # Missing exchange data is silently omitted instead of cluttering the daily report.
