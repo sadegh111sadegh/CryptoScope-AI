@@ -206,7 +206,10 @@ def group_duplicate_stories(articles):
             if second else None
         )
         tied_first = bool(second and lead_minutes is not None and lead_minutes <= 1.0)
-        earliest_sources = [item["source"] for item in timeline if item["published_dt"] == first["published_dt"]]
+        earliest_sources = [
+            item["source"] for item in timeline
+            if (item["published_dt"] - first["published_dt"]).total_seconds() <= 60
+        ]
         result.append({
             "title": first["title"],
             "first_source": "انتشار تقریباً هم‌زمان" if tied_first else first["source"],
@@ -229,10 +232,13 @@ def rank_sources(story_groups):
     wins = {}
     lead_totals = {}
     lead_counts = {}
-    comparable = [group for group in story_groups if group["coverage_count"] >= 2]
+    comparable = [
+        group for group in story_groups
+        if group["coverage_count"] >= 2
+        and group.get("lead_minutes") is not None
+        and group["lead_minutes"] > 1.0
+    ]
     for group in comparable:
-        if group.get("lead_minutes") is not None and group["lead_minutes"] <= 1.0:
-            continue
         winner = group["first_source"]
         wins[winner] = wins.get(winner, 0) + 1
         if group["lead_minutes"] is not None:
@@ -322,7 +328,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
     result = {
         "items": [], "available": False, "feeds_ok": 0, "feeds_total": len(SOURCES),
         "errors": [], "checked_at": datetime.now(timezone.utc).isoformat(),
-        "source_ranking": [], "duplicate_stories": 0, "compared_stories": 0,
+        "source_ranking": [], "duplicate_stories": 0, "compared_stories": 0, "rankable_stories": 0,
     }
     session = requests.Session()
     session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; CryptoScope-AI/3.1)"})
@@ -351,6 +357,10 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
     result["source_ranking"] = ranking
     result["duplicate_stories"] = sum(1 for group in groups if group["coverage_count"] >= 2)
     result["compared_stories"] = sum(1 for group in groups if group["coverage_count"] >= 2)
+    result["rankable_stories"] = sum(
+        1 for group in groups
+        if group["coverage_count"] >= 2 and group.get("lead_minutes") is not None and group["lead_minutes"] > 1.0
+    )
 
     # For every multi-source story, mark the earliest publisher on each article.
     article_to_group = {}
