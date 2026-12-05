@@ -51,7 +51,10 @@ def build_report(history_path=DEFAULT_PATH):
         options_expiry = get_options_expiry_snapshot()
     except Exception as exc:
         options_expiry = {"available": False, "errors": [str(exc)]}
-    news = fetch_news()
+    try:
+        news = fetch_news()
+    except Exception as exc:
+        news = {"items": [], "available": False, "source_ranking": [], "errors": [str(exc)]}
     factors, signals = [], []
 
     def add(name, change, multiplier, detail, weight=1):
@@ -115,16 +118,9 @@ def build_report(history_path=DEFAULT_PATH):
 
     btc_technical = (technical.get("assets") or {}).get("bitcoin") or {}
     technical_score = btc_technical.get("score")
-    add(
-        "تحلیل تکنیکال چندتایم‌فریمی بیت‌کوین",
-        technical_score,
-        1,
-        "اجماع تایم‌فریم‌ها: " + str(btc_technical.get("signal", "داده کافی نیست")),
-        2,
-    )
+    add("تحلیل تکنیکال چندتایم‌فریمی بیت‌کوین", technical_score, 1,
+        "اجماع تایم‌فریم‌ها: " + str(btc_technical.get("signal", "داده کافی نیست")), 2)
 
-    # Mature old forecasts before calculating weights, so only realized outcomes
-    # can influence future reports.
     history = load_history(history_path)
     current_price = _number(btc.get("price"))
     history = settle_forecasts(history, current_price)
@@ -158,8 +154,6 @@ def build_report(history_path=DEFAULT_PATH):
     save_history(history, history_path)
     performance = performance_summary(history)
 
-    # Until enough matured out-of-sample observations exist, do not call the
-    # directional forecast highly confident.
     if performance["settled"] >= 30 and performance["directional_accuracy"] is not None:
         confidence = "بالا" if performance["directional_accuracy"] >= 60 else "متوسط" if performance["directional_accuracy"] >= 52 else "پایین"
     else:
@@ -167,10 +161,7 @@ def build_report(history_path=DEFAULT_PATH):
     coverage = len(weighted)
 
     if coverage >= 5 and score is not None and abs(score) >= 20:
-        horizon = (
-            "سناریوی جهت‌دار فعلی صرفاً برای افق کوتاه‌مدت بررسی می‌شود؛ "
-            "برای افق چندروزه باید داده و تأیید مستقل بیشتری فراهم شود."
-        )
+        horizon = "سناریوی جهت‌دار فعلی صرفاً برای افق کوتاه‌مدت بررسی می‌شود؛ برای افق چندروزه باید داده و تأیید مستقل بیشتری فراهم شود."
     elif coverage >= 3:
         horizon = "هم‌جهتی شاخص‌ها برای برآورد مطمئن ادامه روند کافی نیست."
     else:
@@ -186,8 +177,8 @@ def build_report(history_path=DEFAULT_PATH):
             )
 
     items = news.get("items") or []
-    important_news = [item for item in items if item.get("score", 0) >= 70][:7]
-    critical_news = [item for item in important_news if item.get("level") == "بحرانی"][:5]
+    important_news = [item for item in items if item.get("score", 0) >= 70][:3]
+    critical_news = [item for item in important_news if item.get("level") == "بحرانی"]
     market["data_quality"] = {
         "available_factors": coverage,
         "total_factors": len(factors),
@@ -202,6 +193,8 @@ def build_report(history_path=DEFAULT_PATH):
         "score": score, "confidence": confidence, "horizon": horizon,
         "factors": factors, "network": network, "news": news,
         "important_news": important_news, "critical_news": critical_news,
+        "news_source_ranking": news.get("source_ranking") or [],
+        "news_compared_stories": news.get("compared_stories", 0),
         "market_regime": regime, "divergences": divergences,
         "forecast": forecast, "forecast_performance": performance,
         "adaptive_weights": adaptive, "forecast_history_path": history_path,
