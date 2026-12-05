@@ -1,36 +1,57 @@
+import difflib
+import email.utils
 import html
 import re
-import requests
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from datetime import datetime, timezone
+from urllib.parse import urlparse
 
-URL = "https://api.gdeltproject.org/api/v2/doc/doc"
-TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
-QUERIES = {
-    "ژئوپلیتیک و انرژی": '(war OR invasion OR airstrike OR missile OR "military attack" OR "strait of hormuz" OR sanctions OR "oil supply disruption")',
-    "اقتصاد کلان": '("Federal Reserve" OR "interest rate" OR inflation OR recession OR "central bank" OR "oil prices")',
-    "کریپتو و مقررات": '("Bitcoin ETF" OR "crypto regulation" OR "SEC crypto" OR stablecoin OR "bitcoin reserve" OR exchange hack OR crypto exchange)',
+import requests
+
+# Direct publisher feeds: ranking uses the publication timestamp supplied by each outlet.
+SOURCES = {
+    "Crypto Briefing": "https://cryptobriefing.com/feed/",
+    "Cointelegraph": "https://cointelegraph.com/rss",
+    "U.Today": "https://u.today/rss",
+    "The Block": "https://www.theblock.co/rss.xml",
+    "CoinDesk": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+    "Decrypt": "https://decrypt.co/feed",
+    "CryptoSlate": "https://cryptoslate.com/feed/",
+    "CryptoPotato": "https://cryptopotato.com/feed/",
+    "Bitcoin Magazine": "https://bitcoinmagazine.com/feed",
 }
-CRITICAL = ("invasion", "declares war", "war begins", "airstrike", "missile strike", "military attack", "nuclear", "strait of hormuz", "oil facility", "oil supply disruption", "exchange collapse", "bank failure", "major exploit", "protocol hack")
-IMPORTANT = ("sanctions", "ceasefire", "peace talks", "federal reserve", "interest rate", "rate cut", "rate hike", "inflation", "bitcoin etf", "crypto regulation", "bitcoin reserve", "stablecoin", "exchange hack", "sec ", "liquidation", "etf outflow", "etf inflow")
+TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
+WINDOW_HOURS = 48
+PER_SOURCE_LIMIT = 30
+
+CRITICAL = (
+    "invasion", "declares war", "war begins", "airstrike", "missile strike",
+    "military attack", "nuclear", "strait of hormuz", "oil facility",
+    "oil supply disruption", "exchange collapse", "bank failure",
+    "major exploit", "protocol hack", "insolvency",
+)
+IMPORTANT = (
+    "sanctions", "ceasefire", "peace talks", "federal reserve", "interest rate",
+    "rate cut", "rate hike", "inflation", "bitcoin etf", "crypto regulation",
+    "bitcoin reserve", "stablecoin", "exchange hack", "sec ", "liquidation",
+    "etf outflow", "etf inflow", "blackrock", "microstrategy", "treasury",
+)
+
 
 class ArticleTextParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.in_paragraph = False
-        self.in_title = False
         self.skip_depth = 0
-        self.paragraphs = []
-        self.title_parts = []
+        self.in_paragraph = False
         self.current = []
+        self.paragraphs = []
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "noscript", "svg"):
             self.skip_depth += 1
         if self.skip_depth:
             return
-        if tag == "title":
-            self.in_title = True
         if tag == "p":
             self.in_paragraph = True
             self.current = []
@@ -41,8 +62,6 @@ class ArticleTextParser(HTMLParser):
             return
         if self.skip_depth:
             return
-        if tag == "title":
-            self.in_title = False
         if tag == "p" and self.in_paragraph:
             value = clean_text(" ".join(self.current))
             if len(value) >= 70:
@@ -51,19 +70,176 @@ class ArticleTextParser(HTMLParser):
             self.current = []
 
     def handle_data(self, data):
-        if self.skip_depth:
+        if self.skip_depth or not self.in_paragraph:
             return
         value = data.strip()
-        if not value:
-            return
-        if self.in_title:
-            self.title_parts.append(value)
-        if self.in_paragraph:
+        if value:
             self.current.append(value)
 
 
 def clean_text(value):
-    return re.sub(r"\s+", " ", html.unescape(value or "")).strip()
+    value = re.sub(r"<[^>]+>", " ", value or "")
+    return re.sub(r"\s+", " ", html.unescape(value)).strip()
+
+
+def parse_date(value):
+    if not value:
+        return None
+    value = str(value).strip()
+    try:
+        parsed = email.utils.parsedate_to_datetime(value)
+        if parsed:
+            return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _local_name(tag):
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def parse_feed(xml_text, source):
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    entries = [node for node in root.iter() if _local_name(node.tag) in ("item", "entry")]
+    output = []
+    for entry in entries[:PER_SOURCE_LIMIT]:
+        fields = {}
+        links = []
+        for child in list(entry):
+            key = _local_name(child.tag)
+            value = "".join(child.itertext()).strip()
+            if key == "link":
+                href = child.attrib.get("href")
+                if href:
+                    links.append(href)
+                elif value:
+                    links.append(value)
+            elif key in ("encoded", "content") and not value:
+                continue
+            elif value:
+                fields[key] = value
+        title = clean_text(fields.get("title", ""))
+        link = links[0] if links else fields.get("guid", "")
+        if link and not link.startswith(("http://", "https://")):
+            link = ""
+        published_raw = (
+            fields.get("published") or fields.get("pubdate") or
+            fields.get("date") or fields.get("updated") or fields.get("created")
+        )
+        published = parse_date(published_raw)
+        summary = clean_text(
+            fields.get("description") or fields.get("summary") or
+            fields.get("content") or fields.get("encoded") or ""
+        )
+        if title and link and published:
+            output.append({
+                "title": title,
+                "url": link,
+                "source": source,
+                "published_dt": published,
+                "published": published.isoformat(),
+                "feed_summary": summary[:2500],
+            })
+    return output
+
+
+def _normal_title(value):
+    value = clean_text(value).casefold()
+    value = re.sub(r"https?://\S+", " ", value)
+    value = re.sub(r"[^a-z0-9\s]", " ", value)
+    value = re.sub(r"\b(the|a|an|and|or|to|of|for|in|on|with|as|at|by|after|before)\b", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _same_story(first, second):
+    a = _normal_title(first)
+    b = _normal_title(second)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ratio = difflib.SequenceMatcher(None, a, b).ratio()
+    words_a = set(a.split())
+    words_b = set(b.split())
+    overlap = len(words_a & words_b) / max(1, min(len(words_a), len(words_b)))
+    return ratio >= 0.76 or (len(words_a & words_b) >= 5 and overlap >= 0.72)
+
+
+def group_duplicate_stories(articles):
+    groups = []
+    for article in sorted(articles, key=lambda x: x["published_dt"]):
+        matched = None
+        for group in groups:
+            if any(_same_story(article["title"], item["title"]) for item in group["articles"]):
+                matched = group
+                break
+        if matched is None:
+            groups.append({"articles": [article]})
+        else:
+            matched["articles"].append(article)
+
+    result = []
+    for group in groups:
+        items = sorted(group["articles"], key=lambda x: x["published_dt"])
+        # One item per outlet: use that outlet's earliest timestamp for this story.
+        by_source = {}
+        for item in items:
+            current = by_source.get(item["source"])
+            if current is None or item["published_dt"] < current["published_dt"]:
+                by_source[item["source"]] = item
+        timeline = sorted(by_source.values(), key=lambda x: x["published_dt"])
+        first = timeline[0]
+        second = timeline[1] if len(timeline) > 1 else None
+        result.append({
+            "title": first["title"],
+            "first_source": first["source"],
+            "first_published": first["published"],
+            "first_published_dt": first["published_dt"],
+            "coverage_count": len(timeline),
+            "coverage_sources": [item["source"] for item in timeline],
+            "source_timeline": [
+                {"source": item["source"], "published": item["published"]}
+                for item in timeline
+            ],
+            "lead_minutes": (
+                round((second["published_dt"] - first["published_dt"]).total_seconds() / 60, 1)
+                if second else None
+            ),
+            "articles": items,
+        })
+    return result
+
+
+def rank_sources(story_groups):
+    wins = {}
+    lead_totals = {}
+    lead_counts = {}
+    comparable = [group for group in story_groups if group["coverage_count"] >= 2]
+    for group in comparable:
+        winner = group["first_source"]
+        wins[winner] = wins.get(winner, 0) + 1
+        if group["lead_minutes"] is not None:
+            lead_totals[winner] = lead_totals.get(winner, 0.0) + group["lead_minutes"]
+            lead_counts[winner] = lead_counts.get(winner, 0) + 1
+    ranking = []
+    for source, count in wins.items():
+        ranking.append({
+            "source": source,
+            "first_count": count,
+            "stories_compared": len(comparable),
+            "first_pct": round(100 * count / max(1, len(comparable)), 1),
+            "avg_lead_minutes": round(lead_totals[source] / lead_counts[source], 1)
+            if lead_counts.get(source) else None,
+        })
+    return sorted(ranking, key=lambda x: (-x["first_count"], -(x["avg_lead_minutes"] or 0), x["source"]))
 
 
 def classify(title, body=""):
@@ -81,12 +257,13 @@ def classify(title, body=""):
 
 def fetch_article_text(session, url):
     try:
-        response = session.get(url, timeout=18, headers={"Accept": "text/html,application/xhtml+xml"})
+        response = session.get(
+            url, timeout=18,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; CryptoScope-AI/3.1)", "Accept": "text/html"},
+        )
         response.raise_for_status()
         parser = ArticleTextParser()
         parser.feed(response.text[:1500000])
-        if not parser.paragraphs:
-            return ""
         return " ".join(parser.paragraphs[:8])[:9000]
     except Exception:
         return ""
@@ -127,41 +304,53 @@ def summarize_article(session, body):
     return translated[:850] if translated else ""
 
 
-def fetch_news(max_records=25):
+def _source_groups(articles):
+    groups = group_duplicate_stories(articles)
+    return groups, rank_sources(groups)
+
+
+def fetch_news(max_records=PER_SOURCE_LIMIT):
     result = {
-        "items": [], "available": False, "feeds_ok": 0, "feeds_total": len(QUERIES),
+        "items": [], "available": False, "feeds_ok": 0, "feeds_total": len(SOURCES),
         "errors": [], "checked_at": datetime.now(timezone.utc).isoformat(),
+        "source_ranking": [], "duplicate_stories": 0, "compared_stories": 0,
     }
     session = requests.Session()
-    session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; CryptoScope-AI/3.0)"})
-    seen, candidates = set(), []
-    for category, query in QUERIES.items():
-        try:
-            response = session.get(URL, params={
-                "query": query, "mode": "ArtList", "format": "json",
-                "sort": "DateDesc", "maxrecords": max_records, "timespan": "48h",
-            }, timeout=25)
-            response.raise_for_status()
-            payload = response.json()
-            result["feeds_ok"] += 1
-            for article in payload.get("articles", []):
-                title = clean_text(article.get("title") or "")
-                link = (article.get("url") or "").strip()
-                if not title or not link or link in seen or not link.startswith(("https://", "http://")):
-                    continue
-                seen.add(link)
-                candidates.append({
-                    "title": title, "url": link,
-                    "source": article.get("domain") or "منبع نامشخص",
-                    "published": article.get("seendate") or "", "category": category,
-                })
-        except Exception as exc:
-            result["errors"].append(category + ": " + str(exc))
-    result["available"] = result["feeds_ok"] > 0
+    session.headers.update({"User-Agent": "Mozilla/5.0 (compatible; CryptoScope-AI/3.1)"})
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=WINDOW_HOURS)
+    articles, seen_urls = [], set()
 
-    # Read a bounded set of recent articles; only verified full-text summaries are reported.
-    candidates.sort(key=lambda item: item["published"], reverse=True)
-    for item in candidates[:12]:
+    for source, feed_url in SOURCES.items():
+        try:
+            response = session.get(feed_url, timeout=18, headers={"Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"})
+            response.raise_for_status()
+            feed_items = parse_feed(response.text, source)
+            result["feeds_ok"] += 1
+            for item in feed_items[:max_records]:
+                if item["published_dt"] < cutoff or item["published_dt"] > now + timedelta(minutes=10):
+                    continue
+                if item["url"] in seen_urls:
+                    continue
+                seen_urls.add(item["url"])
+                articles.append(item)
+        except Exception as exc:
+            result["errors"].append(source + ": " + str(exc)[:180])
+
+    result["available"] = result["feeds_ok"] > 0
+    groups, ranking = _source_groups(articles)
+    result["source_ranking"] = ranking
+    result["duplicate_stories"] = sum(1 for group in groups if group["coverage_count"] >= 2)
+    result["compared_stories"] = sum(1 for group in groups if group["coverage_count"] >= 2)
+
+    # For every multi-source story, mark the earliest publisher on each article.
+    article_to_group = {}
+    for group in groups:
+        for article in group["articles"]:
+            article_to_group[article["url"]] = group
+
+    candidates = sorted(articles, key=lambda item: item["published_dt"], reverse=True)
+    for item in candidates[:18]:
         body = fetch_article_text(session, item["url"])
         if not body:
             continue
@@ -171,11 +360,33 @@ def fetch_news(max_records=25):
         summary = summarize_article(session, body)
         if not summary:
             continue
+        group = article_to_group.get(item["url"], {})
         item.update({
-            "score": score, "level": level,
+            "score": score,
+            "level": level,
             "importance_label": "🚨 بسیار مهم" if score >= 90 else "🔴 مهم",
-            "summary_fa": summary, "impact_fa": impact,
+            "summary_fa": summary,
+            "impact_fa": impact,
+            "first_source": group.get("first_source", item["source"]),
+            "first_published": group.get("first_published", item["published"]),
+            "coverage_count": group.get("coverage_count", 1),
+            "coverage_sources": group.get("coverage_sources", [item["source"]]),
+            "lead_minutes": group.get("lead_minutes"),
+            "source_timeline": group.get("source_timeline", []),
+            "is_first_report": item["source"] == group.get("first_source", item["source"]),
         })
         result["items"].append(item)
-    result["items"].sort(key=lambda item: (item["score"], item["published"]), reverse=True)
+
+    # A story appears only once in the Telegram report, represented by its earliest source.
+    unique_important = {}
+    for item in result["items"]:
+        group_key = tuple(sorted(item.get("coverage_sources") or [item["source"]]))
+        current = unique_important.get(group_key)
+        if current is None or item["score"] > current["score"]:
+            unique_important[group_key] = item
+    result["items"] = sorted(
+        unique_important.values(),
+        key=lambda item: (item["score"], item["published_dt"]),
+        reverse=True,
+    )
     return result
