@@ -71,6 +71,41 @@ def _asset_snapshot(info):
     except Exception as exc:
         errors.append("Funding: " + str(exc))
 
+    # Completed 15-minute spot candles for breakout / breakdown context.
+    try:
+        rows = _okx_result("/api/v5/market/candles", {
+            "instId": info["spot"], "bar": "15m", "limit": "30",
+        })
+        candles = []
+        for row in rows:
+            if len(row) < 9 or str(row[8]) != "1":
+                continue
+            try:
+                candles.append({
+                    "ts": int(row[0]), "high": float(row[2]),
+                    "low": float(row[3]), "close": float(row[4]),
+                    "volume": float(row[7]),
+                })
+            except (TypeError, ValueError):
+                continue
+        candles.sort(key=lambda candle: candle["ts"])
+        if len(candles) >= 21:
+            previous = candles[-21:-1]
+            latest = candles[-1]
+            resistance = max(candle["high"] for candle in previous)
+            support = min(candle["low"] for candle in previous)
+            average_volume = sum(candle["volume"] for candle in previous) / len(previous)
+            result["price_15m"] = latest["close"]
+            result["resistance_20_15m"] = resistance
+            result["support_20_15m"] = support
+            result["distance_to_resistance_pct"] = round((resistance / latest["close"] - 1) * 100, 3) if latest["close"] else None
+            result["distance_to_support_pct"] = round((latest["close"] / support - 1) * 100, 3) if support else None
+            result["volume_ratio_15m"] = round(latest["volume"] / average_volume, 2) if average_volume else None
+            result["breakout_up"] = latest["close"] > resistance
+            result["breakdown_down"] = latest["close"] < support
+    except Exception as exc:
+        errors.append("15m price action: " + str(exc))
+
     # Public spot trade tape; this is a recent sample, not 24h volume.
     try:
         rows = _okx_result("/api/v5/market/trades", {
