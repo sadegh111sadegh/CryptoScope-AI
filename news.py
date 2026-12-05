@@ -63,7 +63,7 @@ class ArticleTextParser(HTMLParser):
 
 
 def clean_text(value):
-    return re.sub(r"\\s+", " ", html.unescape(value or "")).strip()
+    return re.sub(r"\s+", " ", html.unescape(value or "")).strip()
 
 
 def classify(title, body=""):
@@ -111,7 +111,7 @@ def translate_to_persian(session, text):
 def summarize_article(session, body):
     if not body:
         return ""
-    sentences = re.split(r"(?<=[.!?])\\s+", body)
+    sentences = re.split(r"(?<=[.!?])\s+", body)
     useful, seen = [], set()
     for sentence in sentences:
         sentence = clean_text(sentence)
