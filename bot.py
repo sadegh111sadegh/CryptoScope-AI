@@ -333,10 +333,13 @@ def build_messages(report):
             impact = html.escape(str(item.get("impact_fa") or "").strip())
             if not summary:
                 continue
-            first_source = html.escape(str(item.get("first_source") or item.get("source") or "نامشخص"))
+            first_sources = item.get("first_sources") or [item.get("source")]
+            first_source_value = str(item.get("first_source") or item.get("source") or "نامشخص")
+            if first_source_value == "انتشار تقریباً هم‌زمان":
+                first_source_value += " در " + " و ".join(str(source) for source in first_sources)
+            first_source = html.escape(first_source_value)
             first_time = format_news_time(item.get("first_published"))
             sources = item.get("coverage_sources") or []
-            first_sources = item.get("first_sources") or [item.get("source")]
             later_sources = [str(source) for source in sources if source not in first_sources]
             coverage = f" | بعداً: {html.escape(', '.join(later_sources[:3]))}" if later_sources else ""
             lines.append(
