@@ -1,7 +1,11 @@
 import html
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from analysis import build_report
 from telegram_bot import send_message
 from squeeze import evaluate_squeeze
+
 
 def trend_label(value):
     if value is None:
@@ -21,6 +25,7 @@ def trend_label(value):
         return "افت قابل توجهی داشته"
     return "شدیداً افت کرده"
 
+
 def flow_label(value):
     if value is None:
         return "نامشخص"
@@ -30,28 +35,36 @@ def flow_label(value):
     strength = "زیاد" if abs(amount) >= 100 else "متوسط" if abs(amount) >= 25 else "کم"
     return ("ورود پول " if amount > 0 else "خروج پول ") + strength
 
+
 def fear_bar(value):
     filled = max(0, min(10, round(value / 10)))
     return "🟥" * filled + "⬜" * (10 - filled)
 
-def format_expiry_details(expiry_raw, now=None):
-    """Return the Tehran expiry date, 24h + AM/PM clock, and live countdown."""
-    from datetime import datetime, timezone
-    from zoneinfo import ZoneInfo
 
+def format_news_time(value):
+    if not value:
+        return "نامشخص"
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=ZoneInfo("UTC"))
+        return parsed.astimezone(ZoneInfo("Asia/Tehran")).strftime("%H:%M")
+    except (TypeError, ValueError, OverflowError):
+        return "نامشخص"
+
+
+def format_expiry_details(expiry_raw, now=None):
     if not isinstance(expiry_raw, str) or not expiry_raw.strip():
         return None
     try:
-        expiry_utc = datetime.fromisoformat(
-            expiry_raw.replace("Z", "+00:00")
-        )
+        expiry_utc = datetime.fromisoformat(expiry_raw.replace("Z", "+00:00"))
         if expiry_utc.tzinfo is None:
-            expiry_utc = expiry_utc.replace(tzinfo=timezone.utc)
+            expiry_utc = expiry_utc.replace(tzinfo=ZoneInfo("UTC"))
         expiry_local = expiry_utc.astimezone(ZoneInfo("Asia/Tehran"))
-        now_utc = now or datetime.now(timezone.utc)
+        now_utc = now or datetime.now(ZoneInfo("UTC"))
         if now_utc.tzinfo is None:
-            now_utc = now_utc.replace(tzinfo=timezone.utc)
-        remaining = int((expiry_utc - now_utc.astimezone(timezone.utc)).total_seconds())
+            now_utc = now_utc.replace(tzinfo=ZoneInfo("UTC"))
+        remaining = int((expiry_utc - now_utc.astimezone(ZoneInfo("UTC"))).total_seconds())
         if remaining <= 0:
             countdown = "سررسید انجام شده"
         else:
@@ -96,7 +109,7 @@ def build_messages(report):
     forecast = report.get("forecast") or {}
     if regime.get("label"):
         lines += ["", "🧭 <b>رژیم بازار</b>", html.escape(regime["label"]) + " | نوسان: " + html.escape(str(regime.get("volatility_state", "نامشخص")))]
-        for evidence in (regime.get("evidence") or [])[:4]:
+        for evidence in (regime.get("evidence") or [])[:3]:
             lines.append("  ◦ " + html.escape(str(evidence)))
     if forecast.get("available"):
         probs = forecast.get("probabilities") or {}
@@ -108,11 +121,10 @@ def build_messages(report):
     divergences = report.get("divergences") or []
     if divergences:
         lines += ["", "📌 <b>نشانه‌های مهم بازار</b>"]
-        for item in divergences[:4]:
+        for item in divergences[:3]:
             direction = str(item.get("type", "")).lower()
             marker = "🔴" if direction == "bearish" else "🟢" if direction == "bullish" else "🟡"
-            detail = str(item.get("detail", ""))
-            detail = detail.replace("واگرایی تقاضا", "ضعف احتمالی تقاضا").replace("واگرایی", "اختلاف روند")
+            detail = str(item.get("detail", "")).replace("واگرایی تقاضا", "ضعف احتمالی تقاضا").replace("واگرایی", "اختلاف روند")
             lines.append(marker + " <b>" + html.escape(item.get("name", "")) + "</b>: " + html.escape(detail))
     performance = report.get("forecast_performance") or {}
     if performance.get("settled", 0):
@@ -174,62 +186,31 @@ def build_messages(report):
     if etf_lines:
         lines += ["", "📊 <b>جریان ورود و خروج پول ETF</b>"] + etf_lines
 
-    # Futures positioning is reported separately from the directional model score.
     derivatives = report.get("derivatives") or {}
     derivative_assets = derivatives.get("assets") or {}
-    lines += ["", "⚖️ <b>اهرم و جریان خریدوفروش | BTC · ETH · ADA</b>"]
-    if not derivative_assets:
-        lines.append("اطلاعات بازار مشتقات و اسپات در این اجرا دریافت نشد؛ منبع داده موقتاً در دسترس نبود.")
-    else:
+    if derivative_assets:
+        lines += ["", "⚖️ <b>اهرم و جریان خریدوفروش | BTC · ETH · ADA</b>"]
         for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
             item = derivative_assets.get(ticker) or {}
             if not item.get("available"):
-                errors = item.get("source_errors") or []
-                failed = "; ".join(str(error)[:110] for error in errors[:3])
-                suffix = f" (جزئیات خطا: {html.escape(failed)})" if failed else ""
-                lines.append(f"• <b>{label}:</b> داده کافی دریافت نشد{suffix}")
                 continue
             details = []
             oi_change = item.get("oi_change_4h_pct")
             funding = item.get("funding_rate")
             buy_share = item.get("spot_buy_share_pct")
-
             if oi_change is not None:
                 oi_state = "افزایش موقعیت‌های باز" if oi_change >= 1 else "کاهش موقعیت‌های باز" if oi_change <= -1 else "تقریباً ثابت"
                 details.append(f"OI چهار ساعت: {oi_change:+.2f}% ({oi_state})")
             if funding is not None:
                 funding_pct = funding * 100
-                if funding > 0.0003:
-                    funding_state = "لانگ‌ها به شورت‌ها Funding می‌پردازند"
-                elif funding < -0.0003:
-                    funding_state = "شورت‌ها به لانگ‌ها Funding می‌پردازند"
-                else:
-                    funding_state = "Funding نزدیک صفر است"
+                funding_state = "لانگ‌ها به شورت‌ها Funding می‌پردازند" if funding > 0.0003 else "شورت‌ها به لانگ‌ها Funding می‌پردازند" if funding < -0.0003 else "Funding نزدیک صفر است"
                 details.append(f"Funding: {funding_pct:+.4f}% ({funding_state})")
             if buy_share is not None:
-                if buy_share >= 52:
-                    spot_state = "غلبه خرید اسپات"
-                elif buy_share <= 48:
-                    spot_state = "غلبه فروش اسپات"
-                else:
-                    spot_state = "خریدوفروش اسپات متعادل"
-                buy_quote = item.get("spot_buy_quote_recent")
-                sell_quote = item.get("spot_sell_quote_recent")
-                trade_count = item.get("spot_trade_count")
-                if buy_quote is not None and sell_quote is not None:
-                    details.append(
-                        f"خرید/فروش آخرین {trade_count or 60} معامله اسپات: "
-                        f"{buy_quote / 1_000_000:.2f}/{sell_quote / 1_000_000:.2f} میلیون دلار "
-                        f"| سهم خرید {buy_share:.1f}% ({spot_state})"
-                    )
-                else:
-                    details.append(f"سهم خرید در آخرین معاملات اسپات: {buy_share:.1f}% ({spot_state})")
-
+                spot_state = "غلبه خرید اسپات" if buy_share >= 52 else "غلبه فروش اسپات" if buy_share <= 48 else "خریدوفروش اسپات متعادل"
+                details.append(f"سهم خرید آخرین معاملات اسپات: {buy_share:.1f}% ({spot_state})")
             if details:
                 lines.append(f"• <b>{label}:</b> " + " | ".join(details))
-
-
-        lines.append("<i>منبع: OKX | Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ جریان اسپات بر اساس حداکثر ۱۰۰ معامله آخر است و حجم ۲۴ساعته نیست.</i>")
+        lines.append("<i>منبع: OKX | OI تغییر ۴ساعته؛ جریان اسپات بر اساس معاملات اخیر است.</i>")
 
         lines += ["", "🚀 <b>آمادگی جهش یا ریزش شارپ</b>"]
         for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
@@ -262,23 +243,18 @@ def build_messages(report):
                 lines.append(f"  محدوده ۵ ساعت اخیر — مقاومت: {resistance:,.6g} | حمایت: {support:,.6g}")
             if volume_ratio is not None:
                 lines.append(f"  حجم کندل ۱۵ دقیقه‌ای نسبت به میانگین ۲۰ کندل: {volume_ratio:.2f} برابر")
-        lines.append("<i>امتیازها شمارش نشانه‌ها هستند، نه درصد احتمال آماری. شکست سطح همراه حجم، تأیید حرکت است؛ Funding یا OI به‌تنهایی سیگنال نیستند.</i>")
+        lines.append("<i>امتیازها شمارش نشانه‌ها هستند، نه درصد احتمال آماری.</i>")
 
     options = report.get("options_expiry") or {}
     if options.get("available"):
         lines += ["", "🧨 <b>سررسید آپشن‌ها | Deribit</b>"]
-        lines.append(
-            f"سهم OI سررسیدشونده در ۲۴ ساعت آینده: "
-            f"<b>{options.get('oi_expiring_24h_pct', 0):.1f}%</b> "
-            f"| ریسک کلی سررسید: <b>{html.escape(str(options.get('expiry_risk', 'نامشخص')))}</b>"
-        )
+        lines.append(f"سهم OI سررسیدشونده در ۲۴ ساعت آینده: <b>{options.get('oi_expiring_24h_pct', 0):.1f}%</b> | ریسک کلی سررسید: <b>{html.escape(str(options.get('expiry_risk', 'نامشخص')))}</b>")
         for symbol, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم")):
             expiries = (options.get("assets") or {}).get(symbol) or []
             if not expiries:
                 continue
             item = expiries[0]
-            expiry_raw = item.get("expiry")
-            expiry_details = format_expiry_details(expiry_raw)
+            expiry_details = format_expiry_details(item.get("expiry"))
             if expiry_details:
                 expiry_date = expiry_details["date"]
                 iran_clock = expiry_details["clock_24h"]
@@ -286,24 +262,16 @@ def build_messages(report):
                 countdown = expiry_details["countdown"]
             else:
                 expiry_date = item.get("expiry_date", "نامشخص")
-                iran_clock = "نامشخص"
-                iran_clock_ampm = "نامشخص"
-                countdown = "نامشخص"
-
+                iran_clock = iran_clock_ampm = countdown = "نامشخص"
             ratio = item.get("put_call_ratio")
             if ratio is None:
-                ratio_text = "نامشخص"
-                ratio_marker = "⚪"
+                ratio_text, ratio_marker = "نامشخص", "⚪"
             elif ratio >= 1.3:
-                ratio_text = f"{ratio:.2f}"
-                ratio_marker = "🔴"
+                ratio_text, ratio_marker = f"{ratio:.2f}", "🔴"
             elif ratio <= 0.75:
-                ratio_text = f"{ratio:.2f}"
-                ratio_marker = "🟢"
+                ratio_text, ratio_marker = f"{ratio:.2f}", "🟢"
             else:
-                ratio_text = f"{ratio:.2f}"
-                ratio_marker = "🟡"
-
+                ratio_text, ratio_marker = f"{ratio:.2f}", "🟡"
             lines += [
                 f"• <b>{label}</b>",
                 f"  📅 <b>{html.escape(expiry_date)}</b>",
@@ -320,7 +288,6 @@ def build_messages(report):
             network_lines.append(f"• {label}: در مقایسه با حدود ۷ روز قبل {trend_label(item['change_7d'])}")
     if network_lines:
         lines += ["", "⛓️ <b>وضعیت شبکه بیت‌کوین</b>"] + network_lines
-        lines.append("افزایش تراکنش به معنی افزایش فعالیت شبکه است، نه لزوماً خرید؛ هش‌ریت بیشتر به امنیت شبکه مربوط است.")
 
     technical = report.get("technical") or {}
     technical_lines = []
@@ -331,29 +298,23 @@ def build_messages(report):
         timeframes = asset.get("timeframes") or {}
         if asset.get("score") is not None:
             technical_lines.append(f"• <b>{name}:</b> {html.escape(asset.get('signal', 'نامشخص'))} | اجماع {asset['score']}/100")
-        elif not timeframes:
-
         for interval in ("1d", "4h", "1h"):
             item = timeframes.get(interval)
             if not item:
                 continue
-            rsi = item.get("rsi14")
-            ema20 = item.get("ema20")
-            macd = item.get("macd_histogram")
             details = []
-            if rsi is not None:
-                details.append(f"RSI {rsi:.1f}")
-            if ema20 is not None:
-                details.append(f"EMA20 {ema20:,.2f}")
-            if macd is not None:
+            if item.get("rsi14") is not None:
+                details.append(f"RSI {item['rsi14']:.1f}")
+            if item.get("ema20") is not None:
+                details.append(f"EMA20 {item['ema20']:,.2f}")
+            if item.get("macd_histogram") is not None:
+                macd = item["macd_histogram"]
                 details.append("MACD مثبت" if macd > 0 else "MACD منفی" if macd < 0 else "MACD خنثی")
             status = html.escape(item.get("signal", "نامشخص"))
             technical_lines.append(f"  ◦ {name} | {interval}: {status}" + (" | " + " | ".join(details) if details else ""))
-
-    # Only show technical analysis when at least one timeframe actually loaded.
-    # Missing exchange data is silently omitted instead of cluttering the daily report.
     if technical_lines:
         lines += ["", "📐 <b>تحلیل تکنیکال چندتایم‌فریمی</b>"] + technical_lines
+
     factors = [item for item in report.get("factors", []) if item.get("score") is not None and item.get("detail")]
     if factors:
         lines += ["", "🧠 <b>تفسیر عوامل اثرگذار</b>"]
@@ -372,14 +333,30 @@ def build_messages(report):
             impact = html.escape(str(item.get("impact_fa") or "").strip())
             if not summary:
                 continue
+            first_source = html.escape(str(item.get("first_source") or item.get("source") or "نامشخص"))
+            first_time = format_news_time(item.get("first_published"))
+            sources = item.get("coverage_sources") or []
+            later_sources = [str(source) for source in sources if source != item.get("first_source")]
+            coverage = f" | بعداً: {html.escape(', '.join(later_sources[:3]))}" if later_sources else ""
             lines.append(
                 f"• <b>{html.escape(item.get('importance_label', item.get('level', 'مهم')))} | "
-                f"{html.escape(item.get('category', ''))}</b>\\n"
-                f"{summary}"
-                + (f"\\n<i>اهمیت برای بازار: {impact}</i>" if impact else "")
-                + f"\\n<i>منبع: {html.escape(item.get('source', 'نامشخص'))}</i>"
+                f"{html.escape(item.get('category', 'کریپتو'))}</b>\n"
+                f"{summary}\n"
+                f"<i>اولین انتشار: {first_source}، ساعت {first_time}{coverage}</i>"
+                + (f"\n<i>اهمیت برای بازار: {impact}</i>" if impact else "")
             )
 
+    ranking = report.get("news_source_ranking") or []
+    compared = int(report.get("news_compared_stories") or 0)
+    if ranking and compared:
+        lines += ["", "⏱️ <b>رتبه سرعت رسانه‌ها</b>"]
+        lines.append(f"مبنای مقایسه: {compared} خبر تکراری در ۴۸ ساعت اخیر")
+        for index, item in enumerate(ranking[:3], start=1):
+            lead = item.get("avg_lead_minutes")
+            lead_text = f" | میانگین جلوتر از رسانه بعدی: {lead:g} دقیقه" if lead is not None else ""
+            lines.append(f"{index}. {html.escape(item['source'])}: اولین در {item['first_count']} خبر ({item['first_pct']}%){lead_text}")
+    elif report.get("news", {}).get("available"):
+        lines += ["", "⏱️ <b>رتبه سرعت رسانه‌ها</b>", "هنوز خبر تکراری کافی برای رتبه‌بندی معتبر جمع نشده است."]
 
     messages, current = [], ""
     for line in lines:
@@ -394,10 +371,12 @@ def build_messages(report):
         messages.append(current)
     return messages
 
+
 def main():
     report = build_report()
     if not send_message(build_messages(report)):
         raise RuntimeError("ارسال گزارش تلگرام ناموفق بود.")
+
 
 if __name__ == "__main__":
     main()
