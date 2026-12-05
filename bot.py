@@ -336,7 +336,8 @@ def build_messages(report):
             first_source = html.escape(str(item.get("first_source") or item.get("source") or "نامشخص"))
             first_time = format_news_time(item.get("first_published"))
             sources = item.get("coverage_sources") or []
-            later_sources = [str(source) for source in sources if source != item.get("first_source")]
+            first_sources = item.get("first_sources") or [item.get("source")]
+            later_sources = [str(source) for source in sources if source not in first_sources]
             coverage = f" | بعداً: {html.escape(', '.join(later_sources[:3]))}" if later_sources else ""
             lines.append(
                 f"• <b>{html.escape(item.get('importance_label', item.get('level', 'مهم')))} | "
