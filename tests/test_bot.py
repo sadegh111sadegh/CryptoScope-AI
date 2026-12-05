@@ -38,32 +38,30 @@ class BotReportTests(unittest.TestCase):
         self.assertNotIn("خبرهای مهم ۴۸ ساعت اخیر", message)
         self.assertNotIn("خبر مهمی مطابق معیارها", message)
 
-    def test_important_news_is_shown_with_its_headline(self):
+    def test_important_news_is_shown_as_summary_without_raw_link(self):
         news = [{
-            "level": "مهم",
-            "category": "اقتصاد کلان",
-            "title": "نمونه خبر مهم درباره نرخ بهره",
-            "url": "https://example.com/news",
-            "source": "example.com",
-            "score": 80,
+            "level": "مهم", "importance_label": "🔴 مهم",
+            "category": "اقتصاد کلان", "title": "نمونه خبر مهم درباره نرخ بهره",
+            "url": "https://example.com/news", "source": "example.com", "score": 80,
+            "summary_fa": "بانک مرکزی از تغییر سیاست نرخ بهره خبر داد.",
+            "impact_fa": "می‌تواند بر نقدینگی و دارایی‌های پرریسک اثر بگذارد.",
         }]
         message = "\\n".join(build_messages(sample_report(news, news_available=True)))
         self.assertIn("خبرهای مهم ۴۸ ساعت اخیر", message)
-        self.assertIn("نمونه خبر مهم درباره نرخ بهره", message)
+        self.assertIn("بانک مرکزی از تغییر سیاست نرخ بهره خبر داد", message)
+        self.assertIn("اهمیت برای بازار", message)
+        self.assertNotIn("https://example.com/news", message)
 
-    def test_daily_trade_levels_are_shown_only_when_setup_exists(self):
+    def test_trading_signal_and_entry_levels_are_always_removed(self):
         report = sample_report()
         report["technical"] = {
             "available": True,
             "assets": {
                 "bitcoin": {
-                    "name": "بیت‌کوین",
-                    "score": 70,
-                    "signal": "تمایل صعودی",
+                    "name": "بیت‌کوین", "score": 70, "signal": "تمایل صعودی",
                     "timeframes": {
                         "1d": {
                             "signal": "تمایل صعودی", "rsi14": 60.0,
-                            "ema20": 115.0,
                             "entry_setup": {
                                 "entry": 120.0, "stop_loss": 114.0,
                                 "take_profit": 132.0, "risk_reward": "1:2",
@@ -74,23 +72,10 @@ class BotReportTests(unittest.TestCase):
             },
         }
         message = "\\n".join(build_messages(report))
-        self.assertIn("موقعیت ورود روزانه", message)
-        self.assertIn("حد ضرر: 114.0000", message)
-        self.assertIn("هدف: 132.0000", message)
-
-    def test_daily_trade_section_is_hidden_without_setup(self):
-        report = sample_report()
-        report["technical"] = {
-            "available": True,
-            "assets": {
-                "bitcoin": {
-                    "name": "بیت‌کوین", "score": 10, "signal": "خنثی",
-                    "timeframes": {"1d": {"signal": "خنثی", "entry_setup": None}},
-                }
-            },
-        }
-        message = "\\n".join(build_messages(report))
-        self.assertNotIn("🎯 <b>موقعیت ورود روزانه</b>", message)
+        self.assertNotIn("موقعیت ورود روزانه", message)
+        self.assertNotIn("سیگنال معاملاتی", message)
+        self.assertNotIn("حد ضرر:", message)
+        self.assertNotIn("هدف:", message)
 
     def test_missing_technical_data_is_silently_omitted(self):
         report = sample_report()
