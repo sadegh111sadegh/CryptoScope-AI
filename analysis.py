@@ -194,7 +194,7 @@ def build_report(history_path=DEFAULT_PATH):
         "factors": factors, "network": network, "news": news,
         "important_news": important_news, "critical_news": critical_news,
         "news_source_ranking": news.get("source_ranking") or [],
-        "news_compared_stories": news.get("compared_stories", 0),
+        "news_compared_stories": news.get("rankable_stories", 0),
         "market_regime": regime, "divergences": divergences,
         "forecast": forecast, "forecast_performance": performance,
         "adaptive_weights": adaptive, "forecast_history_path": history_path,
