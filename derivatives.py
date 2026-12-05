@@ -1,6 +1,7 @@
-"""Public Binance spot/futures positioning snapshot for BTC, ETH and ADA."""
+"""Public Bybit spot/linear positioning snapshot for BTC, ETH and ADA."""
 from market_data import get_json
 
+BASE_URL = "https://api.bybit.com"
 ASSETS = {
     "BTC": {"symbol": "BTCUSDT", "name": "بیت‌کوین"},
     "ETH": {"symbol": "ETHUSDT", "name": "اتریوم"},
@@ -21,64 +22,91 @@ def _change(old, new):
     return round((new - old) / abs(old) * 100, 2)
 
 
+def _bybit_result(path, params):
+    """Call a public Bybit V5 endpoint and reject application-level API errors."""
+    payload = get_json(BASE_URL + path, params)
+    if not isinstance(payload, dict):
+        raise ValueError("Bybit returned a non-object response")
+    code = payload.get("retCode")
+    if code not in (0, "0", None):
+        raise ValueError(
+            "Bybit retCode " + str(code) + ": " +
+            str(payload.get("retMsg", "unknown API error"))
+        )
+    return payload.get("result") or {}
+
+
 def _asset_snapshot(symbol):
     result = {"available": False}
     errors = []
 
+    # Open interest is reported in the linear contract's units. Sort by
+    # timestamp because exchange response ordering should not be assumed.
     try:
-        rows = get_json(
-            "https://fapi.binance.com/futures/data/openInterestHist",
-            {"symbol": symbol, "period": "4h", "limit": 2},
-        )
-        valid = [row for row in rows if _float(row.get("sumOpenInterest")) is not None]
+        data = _bybit_result("/v5/market/open-interest", {
+            "category": "linear", "symbol": symbol,
+            "intervalTime": "4h", "limit": 2,
+        })
+        rows = data.get("list") or []
+        valid = [
+            row for row in rows
+            if _float(row.get("openInterest")) is not None
+            and _float(row.get("timestamp")) is not None
+        ]
+        valid.sort(key=lambda row: int(row["timestamp"]))
         if len(valid) >= 2:
-            old = _float(valid[-2].get("sumOpenInterest"))
-            latest = _float(valid[-1].get("sumOpenInterest"))
+            old = _float(valid[-2].get("openInterest"))
+            latest = _float(valid[-1].get("openInterest"))
             result["oi_contracts"] = latest
             result["oi_change_4h_pct"] = _change(old, latest)
         elif len(valid) == 1:
-            result["oi_contracts"] = _float(valid[-1].get("sumOpenInterest"))
+            result["oi_contracts"] = _float(valid[-1].get("openInterest"))
             result["oi_change_4h_pct"] = None
     except Exception as exc:
         errors.append("OI: " + str(exc))
 
     try:
-        rows = get_json(
-            "https://fapi.binance.com/fapi/v1/fundingRate",
-            {"symbol": symbol, "limit": 1},
-        )
+        data = _bybit_result("/v5/market/funding/history", {
+            "category": "linear", "symbol": symbol, "limit": 1,
+        })
+        rows = data.get("list") or []
         if rows:
-            result["funding_rate"] = _float(rows[-1].get("fundingRate"))
+            result["funding_rate"] = _float(rows[0].get("fundingRate"))
     except Exception as exc:
         errors.append("Funding: " + str(exc))
 
+    # Bybit's public spot recent-trade endpoint returns up to 60 trades.
+    # This is a sample of the latest trades, NOT a 24-hour volume measure.
     try:
-        # Binance spot hourly klines: quote volume is index 7 and taker-buy
-        # quote volume is index 10. Aggregate the most recent 24 hourly candles.
-        rows = get_json(
-            "https://api.binance.com/api/v3/klines",
-            {"symbol": symbol, "interval": "1h", "limit": 24},
-        )
-        total_quote = 0.0
+        data = _bybit_result("/v5/market/recent-trade", {
+            "category": "spot", "symbol": symbol, "limit": 60,
+        })
+        rows = data.get("list") or []
         buy_quote = 0.0
-        count = 0
-        for candle in rows:
-            if len(candle) > 10:
-                total = _float(candle[7])
-                buy = _float(candle[10])
-                if total is not None and buy is not None:
-                    total_quote += total
-                    buy_quote += buy
-                    count += 1
-        if count:
-            sell_quote = max(0.0, total_quote - buy_quote)
-            result["spot_buy_quote_24h"] = round(buy_quote, 2)
-            result["spot_sell_quote_24h"] = round(sell_quote, 2)
-            result["spot_buy_share_pct"] = round(
-                buy_quote / total_quote * 100, 2
-            ) if total_quote else None
+        sell_quote = 0.0
+        valid_count = 0
+        for trade in rows:
+            price = _float(trade.get("price"))
+            size = _float(trade.get("size"))
+            side = trade.get("side")
+            if price is None or size is None or side not in ("Buy", "Sell"):
+                continue
+            notional = price * size
+            if side == "Buy":
+                buy_quote += notional
+            else:
+                sell_quote += notional
+            valid_count += 1
+        total_quote = buy_quote + sell_quote
+        if valid_count:
+            result["spot_trade_count"] = valid_count
+            result["spot_buy_quote_recent"] = round(buy_quote, 2)
+            result["spot_sell_quote_recent"] = round(sell_quote, 2)
+            result["spot_buy_share_pct"] = (
+                round(buy_quote / total_quote * 100, 2) if total_quote else None
+            )
     except Exception as exc:
-        errors.append("Spot volume: " + str(exc))
+        errors.append("Spot trades: " + str(exc))
 
     result["available"] = any(
         result.get(key) is not None
@@ -93,8 +121,8 @@ def get_derivatives_snapshot():
     """Fetch independent positioning metrics; unavailable sources stay null."""
     snapshot = {
         "available": False,
-        "source": "Binance public spot and USD-M futures APIs",
-        "period": "OI: 4h change | Spot taker volume: last 24 hourly candles",
+        "source": "Bybit public V5 spot and linear market APIs",
+        "period": "OI: 4h change | Spot flow: latest up to 60 trades",
         "assets": {},
     }
     for ticker, info in ASSETS.items():
