@@ -218,6 +218,7 @@ def group_duplicate_stories(articles):
         ]
         result.append({
             "title": first["title"],
+            "story_key": _normal_title(first["title"]),
             "first_source": "انتشار تقریباً هم‌زمان" if tied_first else first["source"],
             "first_sources": earliest_sources,
             "first_published": first["published"],
@@ -437,6 +438,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
             "importance_label": "🚨 بسیار مهم" if score >= 90 else "🔴 مهم",
             "summary_fa": summary,
             "impact_fa": impact,
+            "story_key": group.get("story_key") or _normal_title(item["title"]),
             "first_source": group.get("first_source", item["source"]) if direct_ranked else None,
             "first_sources": group.get("first_sources", [item["source"]]) if direct_ranked else [],
             "first_published": group.get("first_published", item["published"]) if direct_ranked else None,
@@ -451,7 +453,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
     # A story appears only once in the Telegram report, represented by its earliest source.
     unique_important = {}
     for item in result["items"]:
-        group_key = tuple(sorted(item.get("coverage_sources") or [item["source"]]))
+        group_key = item.get("story_key") or _normal_title(item["title"])
         current = unique_important.get(group_key)
         if current is None or item["score"] > current["score"]:
             unique_important[group_key] = item
