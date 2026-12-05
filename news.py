@@ -170,7 +170,7 @@ def _same_story(first, second):
     words_a = set(a.split())
     words_b = set(b.split())
     overlap = len(words_a & words_b) / max(1, min(len(words_a), len(words_b)))
-    return ratio >= 0.76 or (len(words_a & words_b) >= 5 and overlap >= 0.72)
+    return ratio >= 0.76 or (len(words_a & words_b) >= 5 and overlap >= 0.68)
 
 
 def group_duplicate_stories(articles):
@@ -198,9 +198,16 @@ def group_duplicate_stories(articles):
         timeline = sorted(by_source.values(), key=lambda x: x["published_dt"])
         first = timeline[0]
         second = timeline[1] if len(timeline) > 1 else None
+        lead_minutes = (
+            round((second["published_dt"] - first["published_dt"]).total_seconds() / 60, 1)
+            if second else None
+        )
+        tied_first = bool(second and lead_minutes is not None and lead_minutes <= 1.0)
+        earliest_sources = [item["source"] for item in timeline if item["published_dt"] == first["published_dt"]]
         result.append({
             "title": first["title"],
-            "first_source": first["source"],
+            "first_source": "انتشار تقریباً هم‌زمان" if tied_first else first["source"],
+            "first_sources": earliest_sources,
             "first_published": first["published"],
             "first_published_dt": first["published_dt"],
             "coverage_count": len(timeline),
@@ -209,10 +216,7 @@ def group_duplicate_stories(articles):
                 {"source": item["source"], "published": item["published"]}
                 for item in timeline
             ],
-            "lead_minutes": (
-                round((second["published_dt"] - first["published_dt"]).total_seconds() / 60, 1)
-                if second else None
-            ),
+            "lead_minutes": lead_minutes,
             "articles": items,
         })
     return result
@@ -224,6 +228,8 @@ def rank_sources(story_groups):
     lead_counts = {}
     comparable = [group for group in story_groups if group["coverage_count"] >= 2]
     for group in comparable:
+        if group.get("lead_minutes") is not None and group["lead_minutes"] <= 1.0:
+            continue
         winner = group["first_source"]
         wins[winner] = wins.get(winner, 0) + 1
         if group["lead_minutes"] is not None:
@@ -350,7 +356,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
             article_to_group[article["url"]] = group
 
     candidates = sorted(articles, key=lambda item: item["published_dt"], reverse=True)
-    for item in candidates[:18]:
+    for item in candidates[:12]:
         body = fetch_article_text(session, item["url"])
         if not body:
             continue
@@ -368,6 +374,7 @@ def fetch_news(max_records=PER_SOURCE_LIMIT):
             "summary_fa": summary,
             "impact_fa": impact,
             "first_source": group.get("first_source", item["source"]),
+            "first_sources": group.get("first_sources", [item["source"]]),
             "first_published": group.get("first_published", item["published"]),
             "coverage_count": group.get("coverage_count", 1),
             "coverage_sources": group.get("coverage_sources", [item["source"]]),
