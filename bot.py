@@ -333,20 +333,24 @@ def build_messages(report):
             impact = html.escape(str(item.get("impact_fa") or "").strip())
             if not summary:
                 continue
-            first_sources = item.get("first_sources") or [item.get("source")]
-            first_source_value = str(item.get("first_source") or item.get("source") or "نامشخص")
-            if first_source_value == "انتشار تقریباً هم‌زمان":
-                first_source_value += " در " + " و ".join(str(source) for source in first_sources)
-            first_source = html.escape(first_source_value)
-            first_time = format_news_time(item.get("first_published"))
-            sources = item.get("coverage_sources") or []
-            later_sources = [str(source) for source in sources if source not in first_sources]
-            coverage = f" | بعداً: {html.escape(', '.join(later_sources[:3]))}" if later_sources else ""
+            if item.get("ranking_eligible", True):
+                first_sources = item.get("first_sources") or [item.get("source")]
+                first_source_value = str(item.get("first_source") or item.get("source") or "نامشخص")
+                if first_source_value == "انتشار تقریباً هم‌زمان":
+                    first_source_value += " در " + " و ".join(str(source) for source in first_sources)
+                first_source = html.escape(first_source_value)
+                first_time = format_news_time(item.get("first_published"))
+                sources = item.get("coverage_sources") or []
+                later_sources = [str(source) for source in sources if source not in first_sources]
+                coverage = f" | بعداً: {html.escape(', '.join(later_sources[:3]))}" if later_sources else ""
+                source_line = f"اولین انتشار: {first_source}، ساعت {first_time}{coverage}"
+            else:
+                source_line = f"منبع خبر: {html.escape(str(item.get('source') or 'نامشخص'))} | خبر کشف‌شده از GDELT؛ خارج از رتبه‌بندی سرعت"
             lines.append(
                 f"• <b>{html.escape(item.get('importance_label', item.get('level', 'مهم')))} | "
                 f"{html.escape(item.get('category', 'کریپتو'))}</b>\n"
                 f"{summary}\n"
-                f"<i>اولین انتشار: {first_source}، ساعت {first_time}{coverage}</i>"
+                f"<i>{source_line}</i>"
                 + (f"\n<i>اهمیت برای بازار: {impact}</i>" if impact else "")
             )
 
