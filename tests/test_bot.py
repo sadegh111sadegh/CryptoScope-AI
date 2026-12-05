@@ -201,9 +201,9 @@ class BotReportTests(unittest.TestCase):
         self.assertIn("OI چهار ساعت: +2.40%", message)
         self.assertIn("Funding: -0.0500%", message)
         self.assertIn("غلبه خرید اسپات", message)
-        self.assertIn("زمینه Short Squeeze", message)
+        self.assertIn("احتمال جهش صعودی", message)
         self.assertIn("کاردانو", message)
-        self.assertIn("زمینه Long Squeeze", message)
+        self.assertIn("احتمال ریزش شارپ", message)
 
     def test_generic_trading_disclaimer_is_removed(self):
         message = "\\n".join(build_messages(sample_report()))
