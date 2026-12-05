@@ -219,15 +219,17 @@ def build_messages(report):
                     spot_state = "غلبه فروش اسپات"
                 else:
                     spot_state = "خریدوفروش اسپات متعادل"
-                buy_quote = item.get("spot_buy_quote_24h")
-                sell_quote = item.get("spot_sell_quote_24h")
+                buy_quote = item.get("spot_buy_quote_recent")
+                sell_quote = item.get("spot_sell_quote_recent")
+                trade_count = item.get("spot_trade_count")
                 if buy_quote is not None and sell_quote is not None:
                     details.append(
-                        f"خرید/فروش اسپات: {buy_quote / 1_000_000:.1f}/{sell_quote / 1_000_000:.1f} میلیون دلار "
+                        f"خرید/فروش آخرین {trade_count or 60} معامله اسپات: "
+                        f"{buy_quote / 1_000_000:.2f}/{sell_quote / 1_000_000:.2f} میلیون دلار "
                         f"| سهم خرید {buy_share:.1f}% ({spot_state})"
                     )
                 else:
-                    details.append(f"سهم خرید اسپات: {buy_share:.1f}% ({spot_state})")
+                    details.append(f"سهم خرید در آخرین معاملات اسپات: {buy_share:.1f}% ({spot_state})")
 
             if details:
                 lines.append(f"• <b>{label}:</b> " + " | ".join(details))
@@ -238,7 +240,7 @@ def build_messages(report):
                     lines.append("  🟢 احتمال فشار بر فروشندگان (زمینه Short Squeeze)؛ هنوز تأیید قطعی نیست.")
                 elif funding > 0.0003 and oi_change > 1 and buy_share is not None and buy_share <= 48:
                     lines.append("  🔴 احتمال فشار بر خریداران (زمینه Long Squeeze)؛ هنوز تأیید قطعی نیست.")
-        lines.append("<i>Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ حجم اسپات از معاملات تیکر-بای ۲۴ ساعت اخیر بایننس.</i>")
+        lines.append("<i>منبع: Bybit | Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ جریان اسپات بر اساس حداکثر ۶۰ معامله آخر است و حجم ۲۴ساعته نیست.</i>")
 
     options = report.get("options_expiry") or {}
     if options.get("available"):
