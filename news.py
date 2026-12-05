@@ -156,7 +156,10 @@ def _normal_title(value):
     value = re.sub(r"https?://\S+", " ", value)
     value = re.sub(r"[^a-z0-9\s]", " ", value)
     value = re.sub(r"\b(the|a|an|and|or|to|of|for|in|on|with|as|at|by|after|before)\b", " ", value)
-    return re.sub(r"\s+", " ", value).strip()
+    value = re.sub(r"\s+", " ", value).strip()
+    value = re.sub(r"\bbtc\b", "bitcoin", value)
+    value = re.sub(r"\bfunds\b", "etf", value)
+    return value
 
 
 def _same_story(first, second):
