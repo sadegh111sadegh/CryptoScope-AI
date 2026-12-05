@@ -240,7 +240,7 @@ def build_messages(report):
                     lines.append("  🟢 احتمال فشار بر فروشندگان (زمینه Short Squeeze)؛ هنوز تأیید قطعی نیست.")
                 elif funding > 0.0003 and oi_change > 1 and buy_share is not None and buy_share <= 48:
                     lines.append("  🔴 احتمال فشار بر خریداران (زمینه Long Squeeze)؛ هنوز تأیید قطعی نیست.")
-        lines.append("<i>منبع: Bybit | Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ جریان اسپات بر اساس حداکثر ۶۰ معامله آخر است و حجم ۲۴ساعته نیست.</i>")
+        lines.append("<i>منبع: OKX | Funding برحسب درصد هر دوره پرداخت؛ OI تغییر ۴ساعته؛ جریان اسپات بر اساس حداکثر ۱۰۰ معامله آخر است و حجم ۲۴ساعته نیست.</i>")
 
     options = report.get("options_expiry") or {}
     if options.get("available"):
