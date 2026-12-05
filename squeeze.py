@@ -35,8 +35,10 @@ def evaluate_squeeze(item):
 
     short_score = sum(short_checks)
     long_score = sum(long_checks)
-    short_ready = short_score >= 3
-    long_ready = long_score >= 3
+    # Funding direction is a required context filter; other signals cannot
+    # independently turn a crowded-long market into a short-squeeze alert.
+    short_ready = funding is not None and funding <= -0.0001 and short_score >= 3
+    long_ready = funding is not None and funding >= 0.0001 and long_score >= 3
     short_confirmed = short_ready and breakout_up and volume_ratio is not None and volume_ratio >= 1.5
     long_confirmed = long_ready and breakdown_down and volume_ratio is not None and volume_ratio >= 1.5
 
