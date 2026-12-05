@@ -331,7 +331,6 @@ def build_messages(report):
 
     technical = report.get("technical") or {}
     technical_lines = []
-    daily_setups = []
     technical_errors = []
     assets = technical.get("assets") or {}
     for asset_id in ("bitcoin", "ethereum", "solana"):
@@ -361,23 +360,12 @@ def build_messages(report):
             technical_lines.append(f"  ◦ {name} | {interval}: {status}" + (" | " + " | ".join(details) if details else ""))
 
         daily = timeframes.get("1d") or {}
-        setup = daily.get("entry_setup")
-        if setup:
-            daily_setups.append(
-                f"• <b>{name}</b> | ورود: {setup['entry']:,.4f} | "
-                f"حد ضرر: {setup['stop_loss']:,.4f} | "
-                f"هدف: {setup['take_profit']:,.4f} | "
-                f"ریسک به بازده: {setup['risk_reward']}"
-            )
+
 
     # Only show technical analysis when at least one timeframe actually loaded.
     # Missing exchange data is silently omitted instead of cluttering the daily report.
     if technical_lines:
         lines += ["", "📐 <b>تحلیل تکنیکال چندتایم‌فریمی</b>"] + technical_lines
-        if daily_setups:
-            lines += ["", "🎯 <b>موقعیت ورود روزانه</b>"] + daily_setups
-        elif any((assets.get(asset_id) or {}).get("timeframes", {}).get("1d") for asset_id in ("bitcoin", "ethereum", "solana")):
-            lines += ["", "🎯 <b>سیگنال معاملاتی:</b> فعلاً ستاپ ورود روزانه تأیید نشده است."]
     factors = [item for item in report.get("factors", []) if item.get("score") is not None and item.get("detail")]
     if factors:
         lines += ["", "🧠 <b>تفسیر عوامل اثرگذار</b>"]
@@ -391,8 +379,19 @@ def build_messages(report):
     important_news = report.get("important_news") or []
     if important_news:
         lines += ["", "🚨 <b>خبرهای مهم ۴۸ ساعت اخیر</b>"]
-        for item in important_news[:4]:
-            lines.append(f"• <b>{html.escape(item['level'])} | {html.escape(item['category'])}</b>\n{safe_link(item)}\n<i>{html.escape(item['source'])}</i>")
+        for item in important_news[:3]:
+            summary = html.escape(str(item.get("summary_fa") or "").strip())
+            impact = html.escape(str(item.get("impact_fa") or "").strip())
+            if not summary:
+                continue
+            lines.append(
+                f"• <b>{html.escape(item.get('importance_label', item.get('level', 'مهم')))} | "
+                f"{html.escape(item.get('category', ''))}</b>\\n"
+                f"{summary}"
+                + (f"\\n<i>اهمیت برای بازار: {impact}</i>" if impact else "")
+                + f"\\n<i>منبع: {html.escape(item.get('source', 'نامشخص'))}</i>"
+            )
+
 
     messages, current = [], ""
     for line in lines:
