@@ -37,6 +37,17 @@ class NewsSourceTests(unittest.TestCase):
         self.assertEqual(ranking[0]["source"], "Outlet A")
         self.assertEqual(ranking[0]["first_count"], 1)
 
+    def test_simultaneous_timestamps_are_not_ranked_as_a_clear_winner(self):
+        base = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+        articles = [
+            {"title": "Bitcoin ETF sees large outflows", "source": "Outlet A", "published_dt": base, "published": base.isoformat()},
+            {"title": "Bitcoin ETF records large outflows", "source": "Outlet B", "published_dt": base.replace(second=30), "published": base.replace(second=30).isoformat()},
+        ]
+        groups = group_duplicate_stories(articles)
+        self.assertEqual(groups[0]["first_source"], "انتشار تقریباً هم‌زمان")
+        self.assertEqual(set(groups[0]["first_sources"]), {"Outlet A", "Outlet B"})
+        self.assertEqual(rank_sources(groups), [])
+
     def test_date_parser_rejects_missing_timestamp(self):
         self.assertIsNone(parse_date(""))
 
