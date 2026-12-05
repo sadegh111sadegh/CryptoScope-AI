@@ -183,11 +183,17 @@ def build_messages(report):
     # Futures positioning is reported separately from the directional model score.
     derivatives = report.get("derivatives") or {}
     derivative_assets = derivatives.get("assets") or {}
-    if derivatives.get("available") and derivative_assets:
-        lines += ["", "⚖️ <b>اهرم و جریان خریدوفروش | BTC · ETH · ADA</b>"]
+    lines += ["", "⚖️ <b>اهرم و جریان خریدوفروش | BTC · ETH · ADA</b>"]
+    if not derivative_assets:
+        lines.append("اطلاعات بازار مشتقات و اسپات در این اجرا دریافت نشد؛ منبع داده موقتاً در دسترس نبود.")
+    else:
         for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
             item = derivative_assets.get(ticker) or {}
             if not item.get("available"):
+                errors = item.get("source_errors") or []
+                failed = ", ".join(str(error).split(":", 1)[0] for error in errors)
+                suffix = f" (منبع ناموفق: {html.escape(failed)})" if failed else ""
+                lines.append(f"• <b>{label}:</b> داده کافی دریافت نشد{suffix}")
                 continue
             details = []
             oi_change = item.get("oi_change_4h_pct")
