@@ -1,11 +1,12 @@
-"""Public Bybit spot/linear positioning snapshot for BTC, ETH and ADA."""
+"""Public OKX market positioning snapshot for BTC, ETH and ADA."""
 from market_data import get_json
 
-BASE_URL = "https://api.bybit.com"
+# OKX documents a dedicated EEA API domain for EU-registered users.
+BASE_URL = "https://eea.okx.com"
 ASSETS = {
-    "BTC": {"symbol": "BTCUSDT", "name": "بیت‌کوین"},
-    "ETH": {"symbol": "ETHUSDT", "name": "اتریوم"},
-    "ADA": {"symbol": "ADAUSDT", "name": "کاردانو"},
+    "BTC": {"ccy": "BTC", "swap": "BTC-USDT-SWAP", "spot": "BTC-USDT", "name": "بیت‌کوین"},
+    "ETH": {"ccy": "ETH", "swap": "ETH-USDT-SWAP", "spot": "ETH-USDT", "name": "اتریوم"},
+    "ADA": {"ccy": "ADA", "swap": "ADA-USDT-SWAP", "spot": "ADA-USDT", "name": "کاردانو"},
 }
 
 
@@ -22,89 +23,79 @@ def _change(old, new):
     return round((new - old) / abs(old) * 100, 2)
 
 
-def _bybit_result(path, params):
-    """Call a public Bybit V5 endpoint and reject application-level API errors."""
+def _okx_result(path, params):
     payload = get_json(BASE_URL + path, params)
     if not isinstance(payload, dict):
-        raise ValueError("Bybit returned a non-object response")
-    code = payload.get("retCode")
+        raise ValueError("OKX returned a non-object response")
+    code = payload.get("code")
     if code not in (0, "0", None):
         raise ValueError(
-            "Bybit retCode " + str(code) + ": " +
-            str(payload.get("retMsg", "unknown API error"))
+            "OKX code " + str(code) + ": " +
+            str(payload.get("msg", "unknown API error"))
         )
-    return payload.get("result") or {}
+    return payload.get("data") or []
 
 
-def _asset_snapshot(symbol):
+def _asset_snapshot(info):
     result = {"available": False}
     errors = []
 
-    # Open interest is reported in the linear contract's units. Sort by
-    # timestamp because exchange response ordering should not be assumed.
+    # Historical contract OI, sampled at 4-hour intervals.
     try:
-        data = _bybit_result("/v5/market/open-interest", {
-            "category": "linear", "symbol": symbol,
-            "intervalTime": "4h", "limit": 2,
+        rows = _okx_result("/api/v5/rubik/stat/contracts/open-interest-history", {
+            "instId": info["swap"], "period": "4H", "limit": "2",
         })
-        rows = data.get("list") or []
         valid = [
             row for row in rows
-            if _float(row.get("openInterest")) is not None
-            and _float(row.get("timestamp")) is not None
+            if len(row) >= 3 and _float(row[0]) is not None and _float(row[3] if len(row) > 3 else row[1]) is not None
         ]
-        valid.sort(key=lambda row: int(row["timestamp"]))
+        # This endpoint's documented row is [ts, oi, oiCcy, oiUsd].
+        valid.sort(key=lambda row: int(row[0]))
         if len(valid) >= 2:
-            old = _float(valid[-2].get("openInterest"))
-            latest = _float(valid[-1].get("openInterest"))
+            old = _float(valid[-2][1])
+            latest = _float(valid[-1][1])
             result["oi_contracts"] = latest
             result["oi_change_4h_pct"] = _change(old, latest)
         elif len(valid) == 1:
-            result["oi_contracts"] = _float(valid[-1].get("openInterest"))
+            result["oi_contracts"] = _float(valid[-1][1])
             result["oi_change_4h_pct"] = None
     except Exception as exc:
         errors.append("OI: " + str(exc))
 
     try:
-        data = _bybit_result("/v5/market/funding/history", {
-            "category": "linear", "symbol": symbol, "limit": 1,
+        rows = _okx_result("/api/v5/public/funding-rate", {
+            "instId": info["swap"],
         })
-        rows = data.get("list") or []
         if rows:
             result["funding_rate"] = _float(rows[0].get("fundingRate"))
     except Exception as exc:
         errors.append("Funding: " + str(exc))
 
-    # Bybit's public spot recent-trade endpoint returns up to 60 trades.
-    # This is a sample of the latest trades, NOT a 24-hour volume measure.
+    # Public spot trade tape; this is a recent sample, not 24h volume.
     try:
-        data = _bybit_result("/v5/market/recent-trade", {
-            "category": "spot", "symbol": symbol, "limit": 60,
+        rows = _okx_result("/api/v5/market/trades", {
+            "instId": info["spot"], "limit": "100",
         })
-        rows = data.get("list") or []
         buy_quote = 0.0
         sell_quote = 0.0
-        valid_count = 0
+        count = 0
         for trade in rows:
-            price = _float(trade.get("price"))
-            size = _float(trade.get("size"))
+            price = _float(trade.get("px"))
+            size = _float(trade.get("sz"))
             side = trade.get("side")
-            if price is None or size is None or side not in ("Buy", "Sell"):
+            if price is None or size is None or side not in ("buy", "sell"):
                 continue
-            notional = price * size
-            if side == "Buy":
-                buy_quote += notional
+            if side == "buy":
+                buy_quote += price * size
             else:
-                sell_quote += notional
-            valid_count += 1
-        total_quote = buy_quote + sell_quote
-        if valid_count:
-            result["spot_trade_count"] = valid_count
+                sell_quote += price * size
+            count += 1
+        total = buy_quote + sell_quote
+        if count:
+            result["spot_trade_count"] = count
             result["spot_buy_quote_recent"] = round(buy_quote, 2)
             result["spot_sell_quote_recent"] = round(sell_quote, 2)
-            result["spot_buy_share_pct"] = (
-                round(buy_quote / total_quote * 100, 2) if total_quote else None
-            )
+            result["spot_buy_share_pct"] = round(buy_quote / total * 100, 2) if total else None
     except Exception as exc:
         errors.append("Spot trades: " + str(exc))
 
@@ -118,16 +109,15 @@ def _asset_snapshot(symbol):
 
 
 def get_derivatives_snapshot():
-    """Fetch independent positioning metrics; unavailable sources stay null."""
     snapshot = {
         "available": False,
-        "source": "Bybit public V5 spot and linear market APIs",
-        "period": "OI: 4h change | Spot flow: latest up to 60 trades",
+        "source": "OKX public API (EEA domain)",
+        "period": "OI: 4h change | Spot flow: latest up to 100 trades",
         "assets": {},
     }
     for ticker, info in ASSETS.items():
         try:
-            item = _asset_snapshot(info["symbol"])
+            item = _asset_snapshot(info)
         except Exception as exc:
             item = {"available": False, "source_errors": [str(exc)]}
         item["name"] = info["name"]
