@@ -89,6 +89,31 @@ def format_expiry_details(expiry_raw, now=None):
         return None
 
 
+def classify_bitcoin_news_impact(item):
+    """Give a cautious, keyword-based directional reading of a news summary."""
+    text = " ".join(str(item.get(key) or "") for key in ("title", "summary_fa", "impact_fa")).casefold()
+    bullish_terms = (
+        "etf inflow", "net inflow", "rate cut", "cuts rates", "adoption",
+        "approved", "approval", "bitcoin reserve", "institutional buying",
+        "ceasefire", "پول وارد", "ورود سرمایه", "ورود پول", "کاهش نرخ بهره",
+        "تصویب", "پذیرش", "ذخیره بیت‌کوین", "آتش‌بس", "خرید نهادی",
+    )
+    bearish_terms = (
+        "etf outflow", "net outflow", "rate hike", "raises rates", "inflation rises",
+        "hotter inflation", "exchange hack", "exploit", "ban on crypto",
+        "liquidation", "war begins", "invasion", "sanctions", "recession",
+        "خروج سرمایه", "خروج پول", "افزایش نرخ بهره", "تورم افزایش",
+        "هک صرافی", "ممنوعیت", "تحریم", "جنگ", "حمله", "ورشکستگی", "لیکویید",
+    )
+    bullish = sum(1 for term in bullish_terms if term in text)
+    bearish = sum(1 for term in bearish_terms if term in text)
+    if bullish > bearish:
+        return "🟢 صعودی", "این خبر می‌تواند تقاضا یا تمایل سرمایه‌گذاران به خرید بیت‌کوین را بیشتر کند."
+    if bearish > bullish:
+        return "🔴 نزولی", "این خبر می‌تواند فشار فروش یا نگرانی سرمایه‌گذاران را بیشتر کند."
+    return "⚪ خنثی / نامشخص", "از متن خبر جهت روشنی برای بیت‌کوین مشخص نمی‌شود؛ اثر آن به جزئیات و واکنش بازار بستگی دارد."
+
+
 def build_messages(report):
     market = report["market"]
     global_data = market.get("global") or {}
@@ -328,43 +353,24 @@ def build_messages(report):
     important_news = report.get("important_news") or []
     if important_news:
         lines += ["", "🚨 <b>خبرهای مهم ۴۸ ساعت اخیر</b>"]
-        for item in important_news[:3]:
+        shown = 0
+        for item in important_news:
             summary = html.escape(str(item.get("summary_fa") or "").strip())
-            impact = html.escape(str(item.get("impact_fa") or "").strip())
             if not summary:
                 continue
-            if item.get("ranking_eligible", True):
-                first_sources = item.get("first_sources") or [item.get("source")]
-                first_source_value = str(item.get("first_source") or item.get("source") or "نامشخص")
-                if first_source_value == "انتشار تقریباً هم‌زمان":
-                    first_source_value += " در " + " و ".join(str(source) for source in first_sources)
-                first_source = html.escape(first_source_value)
-                first_time = format_news_time(item.get("first_published"))
-                sources = item.get("coverage_sources") or []
-                later_sources = [str(source) for source in sources if source not in first_sources]
-                coverage = f" | بعداً: {html.escape(', '.join(later_sources[:3]))}" if later_sources else ""
-                source_line = f"اولین انتشار: {first_source}، ساعت {first_time}{coverage}"
-            else:
-                source_line = f"منبع خبر: {html.escape(str(item.get('source') or 'نامشخص'))} | خبر کشف‌شده از GDELT؛ خارج از رتبه‌بندی سرعت"
+            direction, reason = classify_bitcoin_news_impact(item)
+            source = html.escape(str(item.get("first_source") or item.get("source") or "نامشخص"))
+            published = format_news_time(item.get("first_published") or item.get("published"))
             lines.append(
-                f"• <b>{html.escape(item.get('importance_label', item.get('level', 'مهم')))} | "
-                f"{html.escape(item.get('category', 'کریپتو'))}</b>\n"
-                f"{summary}\n"
-                f"<i>{source_line}</i>"
-                + (f"\n<i>اهمیت برای بازار: {impact}</i>" if impact else "")
+                f"• <b>{html.escape(str(item.get('category') or 'کریپتو'))}</b>\\n"
+                f"📰 <b>معنی خبر:</b> {summary}\\n"
+                f"₿ <b>اثر احتمالی روی بیت‌کوین:</b> {direction}\\n"
+                f"<i>{html.escape(reason)}</i>\\n"
+                f"<i>منبع: {source} | ساعت انتشار: {published}</i>"
             )
-
-    ranking = report.get("news_source_ranking") or []
-    compared = int(report.get("news_compared_stories") or 0)
-    if ranking and compared:
-        lines += ["", "⏱️ <b>رتبه سرعت رسانه‌ها</b>"]
-        lines.append(f"مبنای مقایسه: {compared} خبر تکراری در ۴۸ ساعت اخیر")
-        for index, item in enumerate(ranking[:3], start=1):
-            lead = item.get("avg_lead_minutes")
-            lead_text = f" | میانگین جلوتر از رسانه بعدی: {lead:g} دقیقه" if lead is not None else ""
-            lines.append(f"{index}. {html.escape(item['source'])}: اولین در {item['first_count']} خبر ({item['first_pct']}%){lead_text}")
-    elif report.get("news", {}).get("available"):
-        lines += ["", "⏱️ <b>رتبه سرعت رسانه‌ها</b>", "هنوز خبر تکراری کافی برای رتبه‌بندی معتبر جمع نشده است."]
+            shown += 1
+            if shown >= 2:
+                break
 
     messages, current = [], ""
     for line in lines:
