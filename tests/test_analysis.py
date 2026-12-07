@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -26,7 +27,8 @@ class AnalysisTests(unittest.TestCase):
     @patch("analysis.get_market_snapshot")
     def test_onchain_and_etf_signals_are_included(self, get_market, _news, _technical, _derivatives):
         get_market.return_value = self.sample_market()
-        report = analysis.build_report()
+        with tempfile.TemporaryDirectory() as temp_dir:
+            report = analysis.build_report(history_path=f"{temp_dir}/history.json")
         names = [item["name"] for item in report["factors"]]
         self.assertIn("تعداد تراکنش‌های شبکه بیت‌کوین", names)
         self.assertIn("هش‌ریت شبکه بیت‌کوین", names)
