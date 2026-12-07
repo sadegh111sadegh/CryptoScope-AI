@@ -49,8 +49,29 @@ class BotReportTests(unittest.TestCase):
         message = "\\n".join(build_messages(sample_report(news, news_available=True)))
         self.assertIn("خبرهای مهم ۴۸ ساعت اخیر", message)
         self.assertIn("بانک مرکزی از تغییر سیاست نرخ بهره خبر داد", message)
-        self.assertIn("اهمیت برای بازار", message)
+        self.assertIn("اثر احتمالی روی بیت‌کوین", message)
         self.assertNotIn("https://example.com/news", message)
+
+    def test_news_explains_bullish_effect_of_etf_inflows(self):
+        news = [{
+            "category": "کریپتو",
+            "title": "Bitcoin ETF sees net inflows",
+            "summary_fa": "ورود سرمایه به ETF بیت‌کوین افزایش یافت.",
+            "source": "Example",
+        }]
+        message = "\\n".join(build_messages(sample_report(news, news_available=True)))
+        self.assertIn("اثر احتمالی روی بیت‌کوین: 🟢 صعودی", message)
+        self.assertIn("معنی خبر:", message)
+
+    def test_news_explains_bearish_effect_of_etf_outflows(self):
+        news = [{
+            "category": "کریپتو",
+            "title": "Bitcoin ETF reports net outflows",
+            "summary_fa": "خروج سرمایه از ETF بیت‌کوین افزایش یافت.",
+            "source": "Example",
+        }]
+        message = "\\n".join(build_messages(sample_report(news, news_available=True)))
+        self.assertIn("اثر احتمالی روی بیت‌کوین: 🔴 نزولی", message)
 
     def test_trading_signal_and_entry_levels_are_always_removed(self):
         report = sample_report()
