@@ -362,10 +362,10 @@ def build_messages(report):
             source = html.escape(str(item.get("first_source") or item.get("source") or "نامشخص"))
             published = format_news_time(item.get("first_published") or item.get("published"))
             lines.append(
-                f"• <b>{html.escape(str(item.get('category') or 'کریپتو'))}</b>\\n"
-                f"📰 <b>معنی خبر:</b> {summary}\\n"
-                f"₿ <b>اثر احتمالی روی بیت‌کوین:</b> {direction}\\n"
-                f"<i>{html.escape(reason)}</i>\\n"
+                f"• <b>{html.escape(str(item.get('category') or 'کریپتو'))}</b>\n"
+                f"📰 <b>معنی خبر:</b> {summary}\n"
+                f"₿ <b>اثر احتمالی روی بیت‌کوین:</b> {direction}\n"
+                f"<i>{html.escape(reason)}</i>\n"
                 f"<i>منبع: {source} | ساعت انتشار: {published}</i>"
             )
             shown += 1
