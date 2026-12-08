@@ -185,7 +185,7 @@ class BotReportTests(unittest.TestCase):
         self.assertNotIn("برداشت:", message)
         self.assertNotIn("بزرگ‌ترین Strikeها", message)
 
-    def test_derivatives_section_shows_oi_funding_and_spot_pressure(self):
+    def test_derivatives_report_is_compact_and_plain_language(self):
         report = sample_report()
         report["derivatives"] = {
             "available": True,
@@ -193,25 +193,36 @@ class BotReportTests(unittest.TestCase):
                 "BTC": {
                     "available": True, "oi_change_4h_pct": 2.4,
                     "funding_rate": -0.0005, "spot_buy_share_pct": 55.0,
+                    "distance_to_resistance_pct": 0.3, "volume_ratio_15m": 1.1,
                 },
                 "ETH": {
                     "available": True, "oi_change_4h_pct": -1.2,
                     "funding_rate": 0.00001, "spot_buy_share_pct": 49.0,
+                    "distance_to_resistance_pct": 1.0, "distance_to_support_pct": 1.0,
+                    "volume_ratio_15m": 0.27,
                 },
                 "ADA": {
                     "available": True, "oi_change_4h_pct": 1.4,
                     "funding_rate": 0.0004, "spot_buy_share_pct": 45.0,
+                    "distance_to_support_pct": 0.3, "volume_ratio_15m": 1.4,
                 },
             },
         }
         message = "\\n".join(build_messages(report))
-        self.assertIn("اهرم و جریان خریدوفروش", message)
-        self.assertIn("OI چهار ساعت: +2.40%", message)
-        self.assertIn("Funding: -0.0500%", message)
-        self.assertIn("غلبه خرید اسپات", message)
-        self.assertIn("احتمال جهش صعودی", message)
+        self.assertIn("وضعیت خریدوفروش و آمادگی حرکت", message)
+        self.assertIn("بیت‌کوین", message)
+        self.assertIn("🟢 خریداران قوی‌ترند", message)
+        self.assertIn("اتریوم", message)
+        self.assertIn("🟡 قدرت خریداران و فروشندگان تقریباً برابر است", message)
         self.assertIn("کاردانو", message)
-        self.assertIn("احتمال ریزش شارپ", message)
+        self.assertIn("🔴 فروشندگان قوی‌ترند", message)
+        self.assertIn("آمادگی حرکت شارپ:", message)
+        self.assertNotIn("Funding:", message)
+        self.assertNotIn("OI چهار ساعت:", message)
+        self.assertNotIn("سهم خرید آخرین معاملات اسپات:", message)
+        self.assertNotIn("مقاومت:", message)
+        self.assertNotIn("حجم کندل ۱۵ دقیقه‌ای", message)
+        self.assertNotIn("امتیازها شمارش نشانه‌ها", message)
 
     def test_generic_trading_disclaimer_is_removed(self):
         message = "\\n".join(build_messages(sample_report()))
