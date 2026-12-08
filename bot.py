@@ -214,61 +214,37 @@ def build_messages(report):
     derivatives = report.get("derivatives") or {}
     derivative_assets = derivatives.get("assets") or {}
     if derivative_assets:
-        lines += ["", "⚖️ <b>اهرم و جریان خریدوفروش | BTC · ETH · ADA</b>"]
+        lines += ["", "⚖️ <b>وضعیت خریدوفروش و آمادگی حرکت | BTC · ETH · ADA</b>"]
         for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
             item = derivative_assets.get(ticker) or {}
             if not item.get("available"):
                 continue
-            details = []
-            oi_change = item.get("oi_change_4h_pct")
-            funding = item.get("funding_rate")
-            buy_share = item.get("spot_buy_share_pct")
-            if oi_change is not None:
-                oi_state = "افزایش موقعیت‌های باز" if oi_change >= 1 else "کاهش موقعیت‌های باز" if oi_change <= -1 else "تقریباً ثابت"
-                details.append(f"OI چهار ساعت: {oi_change:+.2f}% ({oi_state})")
-            if funding is not None:
-                funding_pct = funding * 100
-                funding_state = "لانگ‌ها به شورت‌ها Funding می‌پردازند" if funding > 0.0003 else "شورت‌ها به لانگ‌ها Funding می‌پردازند" if funding < -0.0003 else "Funding نزدیک صفر است"
-                details.append(f"Funding: {funding_pct:+.4f}% ({funding_state})")
-            if buy_share is not None:
-                spot_state = "غلبه خرید اسپات" if buy_share >= 52 else "غلبه فروش اسپات" if buy_share <= 48 else "خریدوفروش اسپات متعادل"
-                details.append(f"سهم خرید آخرین معاملات اسپات: {buy_share:.1f}% ({spot_state})")
-            if details:
-                lines.append(f"• <b>{label}:</b> " + " | ".join(details))
-        lines.append("<i>منبع: OKX | OI تغییر ۴ساعته؛ جریان اسپات بر اساس معاملات اخیر است.</i>")
 
-        lines += ["", "🚀 <b>آمادگی جهش یا ریزش شارپ</b>"]
-        for ticker, label in (("BTC", "بیت‌کوین"), ("ETH", "اتریوم"), ("ADA", "کاردانو")):
-            item = derivative_assets.get(ticker) or {}
+            buy_share = item.get("spot_buy_share_pct")
+            if buy_share is None:
+                pressure = "⚪ وضعیت خریدوفروش نامشخص"
+            elif buy_share >= 52:
+                pressure = "🟢 خریداران قوی‌ترند"
+            elif buy_share <= 48:
+                pressure = "🔴 فروشندگان قوی‌ترند"
+            else:
+                pressure = "🟡 قدرت خریداران و فروشندگان تقریباً برابر است"
+
             assessment = evaluate_squeeze(item)
             short = assessment["short_squeeze"]
             long = assessment["long_squeeze"]
+            best_score = max(short["score"], long["score"])
             if assessment["evidence_available"] < 3:
-                lines.append(f"• <b>{label}:</b> داده کافی برای ارزیابی جهش وجود ندارد.")
-                continue
-            if short["score"] >= 3:
-                explanation = "آمادگی برای Short Squeeze؛ شکست مقاومت هنوز تأیید نشده"
-                if short["confirmed"]:
-                    explanation = "شکست مقاومت با حجم؛ شروع حرکت تأیید شده"
-                lines.append(f"• <b>{label}:</b> 🟢 احتمال جهش صعودی — {short['label']} ({short['score']}/5 نشانه)")
-                lines.append("  " + explanation)
-            elif long["score"] >= 3:
-                explanation = "آمادگی برای Long Squeeze؛ شکست حمایت هنوز تأیید نشده"
-                if long["confirmed"]:
-                    explanation = "شکست حمایت با حجم؛ شروع حرکت تأیید شده"
-                lines.append(f"• <b>{label}:</b> 🔴 احتمال ریزش شارپ — {long['label']} ({long['score']}/5 نشانه)")
-                lines.append("  " + explanation)
+                readiness = "⚪ آمادگی حرکت شارپ: داده کافی نیست"
             else:
-                best = max(short["score"], long["score"])
-                lines.append(f"• <b>{label}:</b> نشانه کافی برای جهش یا ریزش شارپ دیده نمی‌شود ({best}/5).")
-            resistance = item.get("resistance_20_15m")
-            support = item.get("support_20_15m")
-            volume_ratio = item.get("volume_ratio_15m")
-            if resistance is not None and support is not None:
-                lines.append(f"  محدوده ۵ ساعت اخیر — مقاومت: {resistance:,.6g} | حمایت: {support:,.6g}")
-            if volume_ratio is not None:
-                lines.append(f"  حجم کندل ۱۵ دقیقه‌ای نسبت به میانگین ۲۰ کندل: {volume_ratio:.2f} برابر")
-        lines.append("<i>امتیازها شمارش نشانه‌ها هستند، نه درصد احتمال آماری.</i>")
+                level = "زیاد" if best_score >= 4 else "متوسط" if best_score >= 3 else "کم"
+                direction = "صعودی" if short["ready"] else "نزولی" if long["ready"] else "جهت مشخص نیست"
+                readiness = f"🚀 آمادگی حرکت شارپ: {level} | {direction}"
+                if short["confirmed"] or long["confirmed"]:
+                    readiness = f"🚀 حرکت شارپ {direction} تأیید شده"
+
+            lines.append(f"• <b>{label}:</b> {pressure}")
+            lines.append("  " + readiness)
 
     options = report.get("options_expiry") or {}
     if options.get("available"):
